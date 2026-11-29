@@ -64,11 +64,13 @@ run_with_timeout() {
 # ---------------------------------------------------------------------------
 RUN_TESTS=0
 RUN_LINT=0
+RUN_PULL=1
 for arg in "$@"; do
   case "$arg" in
     --test)    RUN_TESTS=1 ;;
     --lint)    RUN_LINT=1 ;;
     --all)     RUN_TESTS=1; RUN_LINT=1 ;;
+    --no-pull) RUN_PULL=0 ;;
     --no-test) ;; # tests are opt-in; kept so old invocations keep working
     --help|-h) usage; exit 0 ;;
     *) die "unknown option: $arg (try --help)" ;;
@@ -82,6 +84,15 @@ done
 # ---------------------------------------------------------------------------
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR"
+
+if [ "$RUN_PULL" = "1" ] && command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  if [ -z "$(git status --porcelain)" ]; then
+    say "Syncing latest changes (git pull --ff-only)"
+    git pull --ff-only || say "git pull skipped (no upstream or non-fast-forward)"
+  else
+    say "Working tree has local changes — skipping git pull"
+  fi
+fi
 
 VENV_DIR="${KB_REMOTE_VENV:-${RDPSTUDIO_VENV:-$HOME/.kb-remote/venv}}"
 if [ ! -x "$VENV_DIR/bin/python" ] && [ -x "$ROOT_DIR/.venv/bin/python" ]; then

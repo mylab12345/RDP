@@ -303,15 +303,15 @@ PROTOCOL_TINTS: dict[str, str] = {"ssh": "good", "rdp": "info", "local": "accent
 # Typography — system UI stack first (Segoe UI on Windows), degrading to
 # quality open-source fallbacks. Consolas for code/data.
 _UI_SANS = (
-    '"Segoe UI", "Inter", "Noto Sans", "DejaVu Sans", "Liberation Sans", '
+    '"Inter", "Segoe UI", "Noto Sans", "DejaVu Sans", "Liberation Sans", '
     '"Nimbus Sans L", "Helvetica Neue", "Arial", sans-serif'
 )
 _UI_MONO = (
-    '"Cascadia Mono", "Consolas", "JetBrains Mono", "Liberation Mono", '
+    '"JetBrains Mono", "Cascadia Mono", "Consolas", "Liberation Mono", '
     '"DejaVu Sans Mono", "Noto Sans Mono", "Courier New", monospace'
 )
 _UI_DISPLAY = (
-    '"Segoe UI", "Inter", "Noto Sans", "DejaVu Sans", "Liberation Sans", '
+    '"Inter", "Segoe UI", "Noto Sans", "DejaVu Sans", "Liberation Sans", '
     '"Helvetica Neue", "Arial", sans-serif'
 )
 
