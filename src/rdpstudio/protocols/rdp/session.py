@@ -908,8 +908,8 @@ class RdpSessionController(SessionController):
                         log.warning("RDP startup failed: %s", self._startup_error)
                         self._proc.kill()
                         break
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            log.debug("error reading RDP stderr: %s", exc)
 
     def _on_proc_stdout(self) -> None:
         if self._proc is None:
@@ -919,8 +919,8 @@ class RdpSessionController(SessionController):
             self._proc_stdout += data
             if len(self._proc_stdout) > 8000:
                 self._proc_stdout = self._proc_stdout[-8000:]
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            log.debug("error reading RDP stdout: %s", exc)
 
     def _on_proc_started(self) -> None:
         # FreeRDP 2 reads one password line from stdin.  Write it only after

@@ -33,8 +33,12 @@ ruff check src tests scripts
 ```
 
 The repository `Makefile` provides equivalent `make test` and `make lint`
-targets. CI runs the complete suite on supported Python boundary versions and
-builds the Linux PyInstaller artifact.
+targets (using `.venv`), whereas `install.sh` / `./update.sh` target the
+user-installed `~/.kb-remote/venv` environment. CI runs the complete suite on
+supported Python boundary versions and builds the Linux PyInstaller artifact.
+Note that `test_tab_completes_command_in_real_shell` in
+`tests/test_local_terminal_and_session_ui.py` is currently marked `xfail` due to
+offscreen tab-completion timing.
 
 ## Test layers
 
