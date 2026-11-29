@@ -1925,6 +1925,27 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
             tab.controller.transportUp.connect(lambda: self.open_sftp_for_controller(tab.controller))
 
     # -- tools ---------------------------------------------------------------
+    def open_ai_assistant(self) -> None:
+        from PySide6.QtWidgets import QDialog, QVBoxLayout
+
+        from .ai_assistant_panel import AIAssistantPanel
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("AI Terminal Assistant")
+        dlg.resize(520, 560)
+        layout = QVBoxLayout(dlg)
+        panel = AIAssistantPanel(dlg)
+
+        def _insert_into_active_terminal(text: str) -> None:
+            ctrl = self.current_controller()
+            if ctrl is not None and hasattr(ctrl, "term") and hasattr(ctrl.term, "send_bytes"):
+                ctrl.term.send_bytes(text.encode("utf-8"))
+                dlg.accept()
+
+        panel.insert_requested.connect(_insert_into_active_terminal)
+        layout.addWidget(panel)
+        dlg.exec()
+
     def open_vault(self) -> None:
         from .vault_dialog import VaultDialog
 

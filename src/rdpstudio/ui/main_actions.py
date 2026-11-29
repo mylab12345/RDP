@@ -435,6 +435,7 @@ class MainActionsMixin:
             ("server", "Servers", "Network Tools & Port Scanner (Ctrl+Shift+N)", self.open_network_tools),
             ("key", "Keys", "SSH Key Utility & Converter (Ctrl+Shift+U)", self.open_key_utility),
             ("transfer", "Tunnels", "SSH tunnels / port forwarding", self.open_tunnels_dialog),
+            ("search", "AI", "AI Terminal Assistant", self.open_ai_assistant),
         ):
             act = add_tool(icon_name, label, tip, callback)
             set_compact(act)
