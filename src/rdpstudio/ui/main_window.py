@@ -143,6 +143,15 @@ class SessionTab(QWidget):
         self.chip = StateChip("connecting", "info")
         left_l.addWidget(self.chip)
 
+        self.btn_chip_close = QToolButton()
+        self.btn_chip_close.setObjectName("chipCloseBtn")
+        self.btn_chip_close.setText("✕")
+        self.btn_chip_close.setAutoRaise(True)
+        self.btn_chip_close.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_chip_close.setToolTip("Close / stop this connection")
+        self.btn_chip_close.clicked.connect(lambda: self.controller.stop("stopped by user"))
+        left_l.addWidget(self.btn_chip_close)
+
         self.rec_chip = StateChip("● REC", "bad")
         self.rec_chip.setVisible(False)
         self.rec_chip.setToolTip("Logging active session output to file")
@@ -375,6 +384,9 @@ class SessionTab(QWidget):
         pal = palette()
         self.chip.setText((state or "").upper())
         self.chip.set_color(STATE_COLORS.get(state, "fg_dim"))
+        self.btn_chip_close.setVisible(
+            state in (SessionState.CONNECTING, SessionState.CONNECTED, SessionState.RECONNECTING)
+        )
         visible = state in (SessionState.CONNECTED, SessionState.CLOSED, SessionState.FAILED)
         if visible and not self.btn_reconnect.isVisible():
             # first live connection: pulse the state chip once
