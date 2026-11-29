@@ -99,3 +99,9 @@ markers = [
 [tool.ruff.lint.per-file-ignores]
 # Qt idioms (long signal signatures, star imports kept narrow)
 "src/rdpstudio/ui/*" = ["E402"]
+
+[tool.mypy]
+python_version = "3.10"
+files = ["src/rdpstudio/core"]
+ignore_missing_imports = true
+warn_unused_ignores = true

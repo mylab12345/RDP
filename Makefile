@@ -21,6 +21,9 @@ lint: venv
 format: venv
 	$(VENV)/bin/ruff check --fix src tests scripts
 
+typecheck: venv ## run mypy on core modules
+	$(VENV)/bin/mypy
+
 screenshots: venv ## offscreen GUI captures into docs/screenshots
 	QT_QPA_PLATFORM=offscreen $(PY) scripts/dev_screenshots.py docs/screenshots
 

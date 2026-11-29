@@ -291,8 +291,8 @@ class LocalShellController(SessionController):
                     self._sigFeed.emit(data.encode("utf-8", "replace"))
                 if p.exited:
                     break
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            log.debug("winpty reader exited with error: %s", exc)
         finally:
             self._sigClosed.emit("shell exited")
 
