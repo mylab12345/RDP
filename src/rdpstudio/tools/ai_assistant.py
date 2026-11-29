@@ -80,8 +80,11 @@ def ask_ai(
 ) -> str:
     """Send a synchronous chat completion request and return the assistant reply."""
     cfg = config or AIProviderConfig.from_env()
-    if not cfg.endpoint.strip():
+    endpoint = cfg.endpoint.strip()
+    if not endpoint:
         raise AIAssistantError("AI endpoint URL is not configured.")
+    if not endpoint.startswith(("https://", "http://")):
+        raise AIAssistantError("AI endpoint URL must use http:// or https://.")
     if not cfg.model.strip():
         raise AIAssistantError("AI model name is not configured.")
 
