@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QStatusBar,
     QSystemTrayIcon,
     QTabWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
