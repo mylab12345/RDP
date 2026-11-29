@@ -44,3 +44,9 @@ def test_ask_ai_parses_openai_compatible_response():
     with patch("urllib.request.urlopen", return_value=_FakeResp(body)):
         reply = ask_ai("show listening ports", cfg)
     assert reply == "ss -tulpn"
+
+
+def test_ask_ai_rejects_non_http_scheme():
+    cfg = AIProviderConfig(endpoint="file:///etc/passwd", model="llama3")
+    with pytest.raises(AIAssistantError, match="http:// or https://"):
+        ask_ai("hello", cfg)
