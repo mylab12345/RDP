@@ -113,7 +113,7 @@ def ask_ai(
 
     try:
         with urllib.request.urlopen(req, timeout=cfg.timeout) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
+            raw = resp.read(MAX_RESPONSE_BYTES).decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[:300]
         raise AIAssistantError(f"HTTP {exc.code}: {detail or exc.reason}") from exc
