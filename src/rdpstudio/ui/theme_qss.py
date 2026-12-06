@@ -1529,8 +1529,8 @@ QLabel#dashTileIcon {{
 }}
 QTabBar::close-button {{
     subcontrol-position: right;
-    background: transparent;
-    border: 1px solid transparent;
+    background: {panel3};
+    border: 1px solid {border};
     border-radius: 6px;
     width: 18px;
     height: 18px;
