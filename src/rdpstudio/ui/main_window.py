@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QSplitter,
     QStatusBar,
     QSystemTrayIcon,
+    QTabBar,
     QTabWidget,
     QToolButton,
     QVBoxLayout,
@@ -1574,7 +1575,16 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         controller.setParent(self)
         tab = SessionTab(controller, self)
         tab._tooltip_base = f"{defn.protocol.upper()} · {defn.target()}"
-        self.tabs.addTab(tab, defn.display_name())
+        idx = self.tabs.addTab(tab, defn.display_name())
+        close_btn = QToolButton()
+        close_btn.setObjectName("tabCloseBtn")
+        close_btn.setText("✕")
+        close_btn.setAutoRaise(True)
+        close_btn.setFixedSize(18, 18)
+        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        close_btn.setToolTip("Close tab")
+        close_btn.clicked.connect(lambda _=False, w=tab: self.close_tab(self.tabs.indexOf(w)))
+        self.tabs.tabBar().setTabButton(idx, QTabBar.ButtonPosition.RightSide, close_btn)
         self.tabs.setCurrentWidget(tab)
         # Protocol mini-badge — colour-coded (SSH/RDP/local) tab identity
         self.tabs.setTabIcon(self.tabs.indexOf(tab), protocol_badge(defn.protocol, plugin.icon_name))
