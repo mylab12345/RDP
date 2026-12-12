@@ -149,6 +149,72 @@ def test_file_editor_dialog(home, qtapp):
     editor.close()
 
 
+def test_async_file_editor_waits_for_ack_and_keeps_newer_edits_dirty(home, qtapp):
+    requests = []
+
+    def queue_save(path, data, request_id):
+        requests.append((path, data, request_id))
+
+    editor = FileEditorDialog(
+        "/remote/config.ini",
+        initial_content=b"old",
+        is_remote=True,
+        on_save=queue_save,
+        save_async=True,
+    )
+    editor.editor.setPlainText("submitted")
+    editor._on_save_clicked()
+
+    assert len(requests) == 1
+    path, data, request_id = requests[0]
+    assert path == "/remote/config.ini" and data == b"submitted"
+    assert editor._dirty is True
+    assert editor.btn_save.isEnabled() is False
+    assert editor.lbl_status.text() == "Uploading…"
+
+    editor.editor.setPlainText("newer draft")
+    assert editor.save_completed(request_id, True, "saved") is True
+    assert editor._dirty is True
+    assert "newer edits remain unsaved" in editor.lbl_status.text()
+    assert editor.btn_save.isEnabled() is True
+
+    editor._on_save_clicked()
+    second_id = requests[-1][2]
+    assert second_id != request_id
+    assert editor.save_completed(second_id, False, "permission denied") is True
+    assert editor._dirty is True
+    assert "permission denied" in editor.lbl_status.text()
+
+    editor._on_save_clicked()
+    third_id = requests[-1][2]
+    assert editor.save_completed(third_id, True, "saved") is True
+    assert editor._dirty is False
+    assert "Saved & Uploaded" in editor.lbl_status.text()
+    assert editor.save_completed(third_id, False, "duplicate") is False
+    editor.close()
+
+
+def test_tool_dialog_cache_is_separated_by_kind(home, qtapp):
+    from PySide6.QtWidgets import QDialog
+
+    ctx = _ctx(home, qtapp)
+    main = MainWindow(ctx)
+    controller = object()
+    files = QDialog(main)
+    tunnels = QDialog(main)
+
+    main._register_tool_dialog(controller, "sftp", files)
+    main._register_tool_dialog(controller, "tunnels", tunnels)
+
+    assert main._reuse_tool_dialog(controller, "sftp") is files
+    assert main._reuse_tool_dialog(controller, "tunnels") is tunnels
+    files.close()
+    assert (id(controller), "sftp") not in main._tool_dialogs
+    assert main._tool_dialogs[(id(controller), "tunnels")] is tunnels
+
+    main.close()
+
+
 def test_network_tools_and_key_utility_dialogs(home, qtapp):
     ctx = _ctx(home, qtapp)
     main = MainWindow(ctx)

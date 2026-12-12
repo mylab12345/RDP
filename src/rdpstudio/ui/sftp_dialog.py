@@ -208,7 +208,7 @@ class SftpDialog(QDialog):
     _sigDownload = Signal(str, str, str)
     _sigUpload = Signal(str, str, str)
     _sigReadFile = Signal(str)
-    _sigWriteFile = Signal(str, bytes)
+    _sigWriteFile = Signal(str, bytes, str)
     _sigTransferMode = Signal(str)
 
     def __init__(self, ctx: SessionContext, controller, parent=None) -> None:
@@ -234,6 +234,7 @@ class SftpDialog(QDialog):
 
         self._ops: dict[str, dict] = {}
         self._open_editors: dict[str, FileEditorDialog] = {}
+        self._pending_editor_saves: dict[str, FileEditorDialog] = {}
         self._raw_remote_entries: list[dict] = []
         self._raw_local_entries: list[dict] = []
 
@@ -341,7 +342,7 @@ class SftpDialog(QDialog):
         self.engine.transferDone.connect(self._on_done)
         self.engine.opDone.connect(self._on_opdone)
         self.engine.fileRead.connect(self._on_file_read)
-        self.engine.fileWritten.connect(self._on_file_written)
+        self.engine.fileWriteAcknowledged.connect(self._on_file_written)
         self.engine.failed.connect(lambda msg: toast(self, msg, "bad"))
 
         # Bridge signals → engine slots
@@ -395,7 +396,8 @@ class SftpDialog(QDialog):
         elif method == "read_file":
             self._sigReadFile.emit(str(args[0]))
         elif method == "write_file":
-            self._sigWriteFile.emit(str(args[0]), bytes(args[1]))
+            request_id = str(args[2]) if len(args) > 2 else ""
+            self._sigWriteFile.emit(str(args[0]), bytes(args[1]), request_id)
 
     def _on_proto_changed(self) -> None:
         mode = self.proto_combo.currentData() or "sftp"
@@ -555,20 +557,32 @@ class SftpDialog(QDialog):
                 toast(self, f"Could not open file: {exc}", "bad")
 
     def _on_file_read(self, remote_path: str, data: bytes) -> None:
-        def save_remote(p, raw_bytes):
-            self._call("write_file", p, raw_bytes)
-
         editor = FileEditorDialog(
             remote_path,
             initial_content=data,
             is_remote=True,
-            on_save=save_remote,
             parent=self,
+            save_async=True,
+        )
+        editor.on_save = (
+            lambda path, raw, request_id, owner=editor:
+            self._queue_editor_save(owner, path, raw, request_id)
         )
         self._open_editors[remote_path] = editor
         editor.show()
 
-    def _on_file_written(self, remote_path: str, ok: bool, message: str) -> None:
+    def _queue_editor_save(
+        self, editor: FileEditorDialog, remote_path: str, data: bytes, request_id: str
+    ) -> None:
+        self._pending_editor_saves[request_id] = editor
+        self._call("write_file", remote_path, data, request_id)
+
+    def _on_file_written(
+        self, remote_path: str, request_id: str, ok: bool, message: str
+    ) -> None:
+        editor = self._pending_editor_saves.pop(request_id, None)
+        if editor is not None:
+            editor.save_completed(request_id, ok, message)
         toast(self, f"{Path(remote_path).name}: {message}", "good" if ok else "bad")
         self._call("list_dir", self.remote.path.text())
 

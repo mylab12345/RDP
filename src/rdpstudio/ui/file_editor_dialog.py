@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
@@ -32,14 +33,20 @@ class FileEditorDialog(QDialog):
         file_path: str,
         initial_content: bytes | str = b"",
         is_remote: bool = True,
-        on_save: Callable[[str, bytes], None] | None = None,
+        on_save: Callable[..., object] | None = None,
         parent=None,
+        save_async: bool = False,
     ) -> None:
         super().__init__(parent)
         self.file_path = file_path
         self.is_remote = is_remote
         self.on_save = on_save
+        self.save_async = bool(save_async)
         self._dirty = False
+        self._edit_revision = 0
+        self._pending_save_id: str | None = None
+        self._pending_revision: int | None = None
+        self._pending_size = 0
 
         filename = Path(file_path).name or "Untitled"
         self.setWindowTitle(f"{'Remote' if is_remote else 'Local'} File — {filename}")
@@ -157,13 +164,37 @@ class FileEditorDialog(QDialog):
         self.lbl_cursor.setText(f"Ln {line}, Col {col}")
 
     def _on_content_modified(self) -> None:
+        self._edit_revision += 1
         self._dirty = True
-        self.lbl_status.setText("● Modified (unsaved)")
+        if self._pending_save_id:
+            self.lbl_status.setText("● Modified · upload in progress")
+        else:
+            self.lbl_status.setText("● Modified (unsaved)")
+        self.lbl_size.setText(
+            f"Size: {format_bytes(len(self.editor.toPlainText().encode('utf-8')))}"
+        )
 
     def _on_save_clicked(self) -> None:
+        if self._pending_save_id:
+            return
         text = self.editor.toPlainText()
         raw = text.encode("utf-8")
         self.lbl_status.setText("Saving…")
+        if self.save_async:
+            if self.on_save is None:
+                self.lbl_status.setText("✕ Save failed: no upload handler")
+                return
+            request_id = uuid.uuid4().hex
+            self._pending_save_id = request_id
+            self._pending_revision = self._edit_revision
+            self._pending_size = len(raw)
+            self.btn_save.setEnabled(False)
+            self.lbl_status.setText("Uploading…")
+            try:
+                self.on_save(self.file_path, raw, request_id)
+            except Exception as exc:  # noqa: BLE001 — preserve the dirty buffer
+                self.save_completed(request_id, False, str(exc))
+            return
         if self.on_save:
             try:
                 self.on_save(self.file_path, raw)
@@ -171,14 +202,41 @@ class FileEditorDialog(QDialog):
                 self.lbl_status.setText("✓ Saved & Uploaded")
                 self.lbl_size.setText(f"Size: {format_bytes(len(raw))}")
                 toast(self, f"Saved {Path(self.file_path).name}", "good")
-            except Exception as e:
+            except Exception as exc:
                 self.lbl_status.setText("✕ Save failed")
-                toast(self, f"Save failed: {e}", "bad")
+                toast(self, f"Save failed: {exc}", "bad")
         else:
             self.saveRequested.emit(self.file_path, raw)
             self._dirty = False
             self.lbl_status.setText("✓ Saved")
             toast(self, f"Saved {Path(self.file_path).name}", "good")
+
+    def save_completed(self, request_id: str, ok: bool, message: str = "") -> bool:
+        """Apply the server's acknowledgement for the current save request.
+
+        A late or duplicate response cannot mark a newer edit as saved. The
+        caller owns transport correlation; this method owns editor state.
+        """
+        if request_id != self._pending_save_id:
+            return False
+        submitted_revision = self._pending_revision
+        submitted_size = self._pending_size
+        self._pending_save_id = None
+        self._pending_revision = None
+        self._pending_size = 0
+        self.btn_save.setEnabled(True)
+        if not ok:
+            self._dirty = True
+            self.lbl_status.setText(f"✕ Upload failed: {message or 'unknown error'}")
+            return True
+        self.lbl_size.setText(f"Size: {format_bytes(submitted_size)}")
+        if self._edit_revision == submitted_revision:
+            self._dirty = False
+            self.lbl_status.setText("✓ Saved & Uploaded")
+        else:
+            self._dirty = True
+            self.lbl_status.setText("✓ Previous version uploaded · newer edits remain unsaved")
+        return True
 
     def _find_next(self) -> None:
         query = self.find_input.text()

@@ -15,8 +15,10 @@ always uses SFTP, since SCP has no listing command.
 
 from __future__ import annotations
 
+import errno
 import os
 import posixpath
+import secrets
 import stat
 import threading
 import time
@@ -34,6 +36,7 @@ from .scp import ScpClient, ScpError
 log = get_logger("ssh.sftp")
 
 CHUNK = 131_072
+MAX_EDITABLE_FILE_BYTES = 16 * 1024 * 1024
 
 #: Retry policy for transient transfer failures (cancel-aware waits).
 TRANSFER_RETRY = RetryPolicy(attempts=3, base_delay=0.5, max_delay=4.0, jitter=0.2)
@@ -88,8 +91,9 @@ class SftpEngine(QObject):
     transferProgress = Signal(str, int, int, int, int, float)  # id, bytes,total,files,files_total, rate B/s
     transferDone = Signal(str, bool, str)  # id, ok, message
     opDone = Signal(str, bool, str)  # generic op name, ok, message
-    fileRead = Signal(str, bytes)  # path, content_bytes
-    fileWritten = Signal(str, bool, str)  # path, ok, message
+    fileRead = Signal(str, bytes)  # path, complete content_bytes
+    fileWritten = Signal(str, bool, str)  # legacy path, ok, message
+    fileWriteAcknowledged = Signal(str, str, bool, str)  # path, request_id, ok, message
 
     def __init__(self, transport_provider, session_name: str = "", transfer_protocol: str = "sftp") -> None:
         """``transport_provider``: callable returning a live paramiko Transport
@@ -595,22 +599,93 @@ class SftpEngine(QObject):
         try:
             self.ensure_open()
             assert self._sftp is not None
+            raw_size = getattr(self._sftp.stat(remote_path), "st_size", None)
+            remote_size = int(raw_size) if raw_size is not None else None
+            if remote_size is not None and remote_size < 0:
+                remote_size = None
+            if remote_size is not None and remote_size > MAX_EDITABLE_FILE_BYTES:
+                raise ValueError(
+                    f"file is larger than the {MAX_EDITABLE_FILE_BYTES // (1024 * 1024)} MiB editor limit; "
+                    "download it instead"
+                )
             with self._sftp.open(remote_path, "rb") as f:
-                data = f.read(16 * 1024 * 1024)
+                # Read one byte beyond the limit to detect a file that grew
+                # after stat(), rather than silently editing a truncated prefix.
+                data = f.read(MAX_EDITABLE_FILE_BYTES + 1)
+            if len(data) > MAX_EDITABLE_FILE_BYTES:
+                raise ValueError(
+                    f"file exceeds the {MAX_EDITABLE_FILE_BYTES // (1024 * 1024)} MiB editor limit; "
+                    "download it instead"
+                )
+            if remote_size is not None and len(data) != remote_size:
+                raise ValueError("file changed or was truncated while it was being read; reopen it")
             self.fileRead.emit(remote_path, data)
         except Exception as exc:  # noqa: BLE001
             self.failed.emit(f"Failed reading {remote_path}: {exc}")
 
-    @Slot(str, bytes)
-    def write_file_content(self, remote_path: str, data: bytes) -> None:
+    @Slot(str, bytes, str)
+    def write_file_content(self, remote_path: str, data: bytes, request_id: str = "") -> None:
+        temp_path: str | None = None
+        temp_created = False
         try:
             self.ensure_open()
             assert self._sftp is not None
-            with self._sftp.open(remote_path, "wb") as f:
+            try:
+                existing = self._sftp.lstat(remote_path)
+            except OSError as exc:
+                if exc.errno == errno.ENOENT or isinstance(exc, FileNotFoundError):
+                    raise FileNotFoundError(
+                        "remote file no longer exists; reopen it instead of recreating it"
+                    ) from exc
+                raise
+            existing_mode = getattr(existing, "st_mode", None)
+            if existing_mode is None or not stat.S_ISREG(int(existing_mode)):
+                raise ValueError("only regular remote files can be safely replaced in the editor")
+            if not int(existing_mode) & 0o222:
+                raise PermissionError("remote file has no write permission bits")
+
+            parent, name = posixpath.split(remote_path)
+            if not name:
+                raise ValueError("remote file path has no filename")
+            temp_path = posixpath.join(
+                parent or ".", f".{name}.kb-remote-{secrets.token_hex(16)}.tmp"
+            )
+            with self._sftp.open(temp_path, "xb") as f:
+                temp_created = True
                 f.write(data)
+
+            # Preserve ordinary rwx permissions. Do not re-enable setuid/setgid
+            # bits after replacing the file's contents.
+            mode = stat.S_IMODE(int(existing_mode)) & 0o777
+            self._sftp.chmod(temp_path, mode)
+            rename = getattr(self._sftp, "posix_rename", None)
+            if not callable(rename):
+                raise RuntimeError(
+                    "server lacks atomic replace support; original remote file was not replaced"
+                )
+            try:
+                rename(temp_path, remote_path)
+            except Exception as exc:  # noqa: BLE001 — never fall back to truncating the target
+                raise RuntimeError(
+                    f"atomic remote replace failed; verify the remote file before retrying: {exc}"
+                ) from exc
+            temp_path = None
+            temp_created = False
             self.fileWritten.emit(remote_path, True, "File saved successfully")
+            self.fileWriteAcknowledged.emit(
+                remote_path, request_id, True, "File saved successfully"
+            )
         except Exception as exc:  # noqa: BLE001
+            if temp_path and temp_created and self._sftp is not None:
+                try:
+                    self._sftp.remove(temp_path)
+                except OSError as cleanup_exc:
+                    if cleanup_exc.errno != errno.ENOENT:
+                        log.warning("could not remove temporary editor upload %s: %s", temp_path, cleanup_exc)
+                except Exception:  # noqa: BLE001 — retain the primary write failure
+                    log.warning("could not remove temporary editor upload %s", temp_path, exc_info=True)
             self.fileWritten.emit(remote_path, False, str(exc))
+            self.fileWriteAcknowledged.emit(remote_path, request_id, False, str(exc))
 
 
 
