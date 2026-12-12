@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 from PySide6.QtCore import QThread, QTimer, Signal
@@ -61,6 +62,9 @@ class SshSessionController(SessionController):
 
         self._thread: QThread | None = None
         self._worker: SshWorker | None = None
+        self._shutdown_pending = False
+        self._shutdown_reason = ""
+        self._reconnect_waiting = False
         self._reconnect_timer = QTimer(self)
         self._reconnect_timer.setSingleShot(True)
         self._reconnect_timer.timeout.connect(self._do_reconnect)
@@ -115,10 +119,8 @@ class SshSessionController(SessionController):
         self._worker.connected.connect(self._on_connected)
         self._worker.disconnected.connect(self._on_disconnected)
         self._worker.failed.connect(self._on_failed)
-        self._worker.output.connect(self.term.feed)
-        self._worker.stateInfo.connect(
-            lambda txt: self.statusInfo.emit({"status_text": txt})
-        )
+        self._worker.output.connect(self._on_worker_output)
+        self._worker.stateInfo.connect(self._on_worker_state_info)
         self._worker.forwardEvent.connect(self._on_forward_event)
         # bridge signals → worker slots (queued: worker lives on its thread)
         # For typing we now call directly, but keep signals for compat.
@@ -132,6 +134,8 @@ class SshSessionController(SessionController):
         # when the pump ends (any reason), let the thread's event loop exit
         self._worker.disconnected.connect(self._thread.quit)
         self._worker.failed.connect(self._thread.quit)
+        self._thread.finished.connect(self._worker.deleteLater)
+        self._thread.finished.connect(self._on_thread_finished)
         self._worker.moveToThread(self._thread)
 
     def _build_material(self, defn: Session, _seen: set[str] | None = None) -> AuthMaterial:
@@ -186,7 +190,25 @@ class SshSessionController(SessionController):
         return None
 
     # -- lifecycle events -------------------------------------------------
+    def _is_current_worker_signal(self) -> bool:
+        """Suppress queued callbacks from a worker replaced by reconnect."""
+        try:
+            sender = self.sender()
+        except RuntimeError:  # QObject is already being torn down
+            return False
+        return sender is None or sender is self._worker
+
+    def _on_worker_output(self, data: bytes) -> None:
+        if self._is_current_worker_signal():
+            self.term.feed(data)
+
+    def _on_worker_state_info(self, text: str) -> None:
+        if self._is_current_worker_signal():
+            self.statusInfo.emit({"status_text": text})
+
     def _on_connected(self, info: dict) -> None:
+        if not self._is_current_worker_signal():
+            return
         self._attempt = 0
         self.set_state(SessionState.CONNECTED)
         self.titleChanged.emit(self.definition.display_name())
@@ -210,6 +232,8 @@ class SshSessionController(SessionController):
                     log.warning("forward autostart failed for %s: %s", fwd.label(), exc)
 
     def _on_forward_event(self, ev: dict) -> None:
+        if not self._is_current_worker_signal():
+            return
         kind = ev.get("event")
         port = ev.get("port")
         if kind in ("started", "bound") and isinstance(port, int):
@@ -232,6 +256,8 @@ class SshSessionController(SessionController):
         ]
 
     def _on_failed(self, message: str) -> None:
+        if not self._is_current_worker_signal():
+            return
         self._live_ports = {}
         self.set_state(SessionState.FAILED)
         self.statusInfo.emit({"error": message, "status_text": message})
@@ -242,6 +268,8 @@ class SshSessionController(SessionController):
             self.emit_finished_once(f"connection failed: {message}")
 
     def _on_disconnected(self, reason: str) -> None:
+        if not self._is_current_worker_signal():
+            return
         self._live_ports = {}
         if self._wanted_stop or not self.definition.auto_reconnect:
             self._teardown_thread()
@@ -264,6 +292,14 @@ class SshSessionController(SessionController):
     def _do_reconnect(self) -> None:
         if self._wanted_stop:
             return
+        if self._thread is not None:
+            if self._thread.isRunning():
+                # A previous worker owns the transport until its thread exits.
+                # Reconnect only after the finished callback releases it.
+                self._reconnect_waiting = True
+                return
+            self._reconnect_waiting = False
+            self._finalize_thread(self._thread, self._worker)
         log.info("reconnecting to %s (attempt %d)", self.definition.host, self._attempt)
         self.set_state(SessionState.RECONNECTING)
         self._spawn_worker()
@@ -281,6 +317,7 @@ class SshSessionController(SessionController):
 
     def stop(self, reason: str = "closed by user") -> None:
         self._wanted_stop = True
+        self._reconnect_waiting = False
         self._reconnect_timer.stop()
         worker = self._worker
         if worker is not None:
@@ -289,28 +326,35 @@ class SshSessionController(SessionController):
         self._teardown_thread()
         self.emit_finished_once(reason)
 
-    def stop_blocking(self, reason: str = "closed by user") -> None:
-        """App-exit teardown: join the worker thread synchronously.
+    def stop_blocking(self, reason: str = "closed by user") -> bool:
+        """Request a graceful stop and wait for a bounded interval.
 
-        ``stop()`` defers ``thread.quit()`` through the event loop; at exit
-        the loop never runs and Qt aborts on "QThread destroyed while still
-        running". Here we quit + wait directly instead.
+        Never force-terminate a QThread. If Paramiko is still inside a
+        blocking connect or prompt after the join budget, return False and
+        retain the worker/controller until ``shutdownComplete`` is emitted.
         """
         self._wanted_stop = True
+        self._reconnect_waiting = False
         self._reconnect_timer.stop()
-        worker = self._worker
+        thread, worker = self._thread, self._worker
         if worker is not None:
             worker.request_stop()
-        thread, worker = self._thread, self._worker
-        self._thread, self._worker = None, None
-        if thread is not None:
-            thread.quit()
-            if not thread.wait(2500):
-                thread.terminate()
-                thread.wait(500)
-        if worker is not None:
-            worker.deleteLater()
-        self.emit_finished_once(reason)
+            pump = worker._pump_thread
+            if pump is not None and pump.is_alive() and pump is not threading.current_thread():
+                pump.join(timeout=1.0)
+        if thread is None:
+            self._shutdown_pending = False
+            self.emit_finished_once(reason)
+            self.shutdownComplete.emit()
+            return True
+
+        self._shutdown_pending = True
+        self._shutdown_reason = reason
+        thread.quit()
+        if not thread.wait(2500):
+            return False
+        self._finalize_thread(thread, worker)
+        return not thread.isRunning()
 
     def write(self, data: bytes) -> None:
         """Send user input to the remote shell (broadcast mode, snippets)."""
@@ -365,21 +409,35 @@ class SshSessionController(SessionController):
 
         QGuiApplication.clipboard().setText(text)
 
-    def _teardown_thread(self) -> None:
-        thread, worker = self._thread, self._worker
-        self._thread, self._worker = None, None
-        if thread is None or worker is None:
+    def _finalize_thread(self, thread: QThread, worker: SshWorker | None) -> None:
+        """Release a worker only after its QThread has actually stopped."""
+        if thread.isRunning():
             return
+        thread.wait(0)
+        if self._thread is thread:
+            self._thread = None
+            self._worker = None
+        if self._shutdown_pending:
+            reason = self._shutdown_reason
+            self._shutdown_pending = False
+            self.emit_finished_once(reason)
+            self.shutdownComplete.emit()
+        if self._reconnect_waiting and not self._wanted_stop:
+            self._reconnect_waiting = False
+            QTimer.singleShot(0, self._do_reconnect)
 
-        def _finish() -> None:
-            thread.quit()
-            if not thread.wait(3000):
-                thread.terminate()
-                thread.wait(1000)
-            worker.deleteLater()
+    def _on_thread_finished(self) -> None:
+        thread, worker = self._thread, self._worker
+        if thread is not None:
+            self._finalize_thread(thread, worker)
 
-        # give the worker a moment to finish its current select() iteration
-        QTimer.singleShot(120, _finish)
+    def _teardown_thread(self) -> None:
+        thread = self._thread
+        if thread is None:
+            return
+        thread.quit()
+        if not thread.isRunning():
+            self._finalize_thread(thread, self._worker)
 
     # -- tunnels & sftp ------------------------------------------------------
     def start_forward(self, forward_dict: dict) -> None:

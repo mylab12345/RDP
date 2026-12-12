@@ -121,6 +121,7 @@ class SessionController(QObject):
     statusInfo = Signal(dict)  # free-form info dict for tab header/status bar
     finished = Signal(str)  # human-readable reason; always emitted once at end
     reconnectScheduled = Signal(int, float)  # attempt, delay seconds
+    shutdownComplete = Signal()  # owned workers/processes have exited
 
     def __init__(self, definition: Session, ctx: SessionContext, parent: QObject | None = None):
         super().__init__(parent)
@@ -137,14 +138,15 @@ class SessionController(QObject):
     def stop(self, reason: str = "closed by user") -> None:
         """Tear the session down; must emit finished(reason) shortly after."""
 
-    def stop_blocking(self, reason: str = "closed by user") -> None:
+    def stop_blocking(self, reason: str = "closed by user") -> bool:
         """Synchronous teardown for application exit (``closeEvent``).
 
-        ``stop()`` may defer parts of the teardown to the event loop, which
-        never runs once the app is quitting — leaving worker threads alive
-        at interpreter shutdown. Default: plain stop.
+        Return False only when an owned worker is still stopping; callers must
+        retain the controller and defer deletion until ``shutdownComplete``.
         """
         self.stop(reason)
+        self.shutdownComplete.emit()
+        return True
 
     def request_reconnect(self) -> None:
         """Best-effort reconnect (default: restart)."""

@@ -6,7 +6,9 @@ import json
 
 import pytest
 
+from rdpstudio.core import store as store_module
 from rdpstudio.core.models import Session
+from rdpstudio.core.persistence import ConcurrentWriteError
 from rdpstudio.core.store import SessionStore
 
 pytestmark = [pytest.mark.unit, pytest.mark.regression]
@@ -49,3 +51,41 @@ def test_duplicate_groups_are_repaired_on_load(tmp_path):
         encoding="utf-8",
     )
     assert SessionStore(path).groups() == ["Dev", "Prod"]
+
+
+def test_failed_quarantine_keeps_store_loadable_but_blocks_overwrite(tmp_path, monkeypatch):
+    path = tmp_path / "sessions.json"
+    original = '{"format": 1, "sessions": "broken"}'
+    path.write_text(original, encoding="utf-8")
+
+    def fail_quarantine(*_args, **_kwargs):
+        raise OSError("state directory is read-only")
+
+    monkeypatch.setattr(store_module, "quarantine_state_file", fail_quarantine)
+    store = SessionStore(path)
+
+    assert store.sessions() == []
+    with pytest.raises(ConcurrentWriteError):
+        store.upsert(Session(name="must-not-overwrite"))
+    assert path.read_text(encoding="utf-8") == original
+
+
+def test_v1_migration_preserves_original_and_maps_pinned_to_favorite(tmp_path):
+    path = tmp_path / "sessions.json"
+    original = json.dumps(
+        {
+            "format": 1,
+            "groups": [],
+            "sessions": [{"id": "old-session", "options": {"pinned": True}}],
+        }
+    )
+    path.write_text(original, encoding="utf-8")
+
+    store = SessionStore(path)
+
+    loaded = store.get("old-session")
+    assert loaded is not None and loaded.favorite is True
+    migrated = json.loads(path.read_text(encoding="utf-8"))
+    assert migrated["format"] == 2
+    assert migrated["sessions"][0]["favorite"] is True
+    assert (tmp_path / "sessions.json.bak").read_text(encoding="utf-8") == original

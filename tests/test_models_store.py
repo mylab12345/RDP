@@ -137,6 +137,112 @@ def test_get_copy_is_detached(tmp_path):
     assert "pinned" not in store.get(s.id).options
 
 
+def test_first_class_favorite_roundtrips_legacy_pinned_value(tmp_path):
+    legacy = Session.from_dict({"options": {"pinned": True}})
+    assert legacy.favorite is True
+
+    store = SessionStore(tmp_path / "sessions.json")
+    store.upsert(legacy)
+    loaded = SessionStore(store.path).get(legacy.id)
+    assert loaded is not None and loaded.favorite is True
+    assert loaded.options["pinned"] is True
+
+    loaded.favorite = False
+    store.upsert(loaded)
+    assert SessionStore(store.path).get(legacy.id).favorite is False
+
+
+def test_bulk_update_is_one_transaction_and_rolls_back_on_write_failure(tmp_path, monkeypatch):
+    store = SessionStore(tmp_path / "sessions.json")
+    first = Session(name="one", group="A")
+    second = Session(name="two", group="A")
+    store.upsert(first)
+    store.upsert(second)
+
+    assert store.bulk_update([first.id, second.id, "missing"], lambda item: setattr(item, "group", "B")) == 2
+    assert {store.get(sid).group for sid in (first.id, second.id)} == {"B"}
+
+    def fail_write(_text):
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(store, "_atomic_write", fail_write)
+    try:
+        store.bulk_update([first.id, second.id], lambda item: setattr(item, "group", "C"))
+    except OSError:
+        pass
+    assert {store.get(sid).group for sid in (first.id, second.id)} == {"B"}
+
+
+def test_connection_template_strips_credentials_and_previews_security_changes(tmp_path):
+    from rdpstudio.core.models import ConnectionTemplate
+
+    store = SessionStore(tmp_path / "sessions.json")
+    source = Session(
+        name="prod", protocol="rdp", host="prod.example", username="ops",
+        password="do-not-copy", auth="credential", credential_id="cred-id",
+        rdp_clipboard=False, rdp_drives=True,
+    )
+    source.options["private_extension"] = "do-not-copy-options"
+    store.upsert(source)
+
+    template = store.create_template(source.id, "Production", "approved target settings")
+    assert template is not None
+    saved = store.get_template(template.id)
+    assert saved is not None
+    assert "password" not in saved.values
+    assert "credential_id" not in saved.values
+    assert "options" not in saved.values
+    assert "do-not-copy" not in str(saved.to_dict())
+
+    untrusted = ConnectionTemplate(
+        name="Untrusted",
+        values={
+            "host": "safe.example",
+            "password": "must-not-export",
+            "credential_id": "private-id",
+            "options": {"private": "option"},
+            "plugin_private": "unapproved field",
+        },
+    )
+    assert untrusted.to_dict()["values"] == {"host": "safe.example"}
+
+    target = Session(name="draft", protocol="ssh", host="old.example", password="keep-me")
+    preview = store.preview_template(template.id, target)
+    assert preview is not None
+    assert preview.session.host == "prod.example"
+    assert preview.session.protocol == "ssh"  # protocol is explicit/previewable
+    assert preview.session.password == "keep-me"
+    assert preview.security_changes["protocol"] == "rdp"
+    assert preview.security_changes["rdp_clipboard"] is False
+    assert preview.security_changes["rdp_drives"] is True
+
+    applied = store.apply_template(template.id, target, {"protocol", "rdp_clipboard"})
+    assert applied is not None
+    assert applied.session.protocol == "rdp"
+    assert applied.session.rdp_clipboard is False
+    assert applied.session.rdp_drives is False
+
+
+def test_store_detects_external_writer_and_keeps_candidate_rollback(tmp_path):
+    import pytest
+
+    from rdpstudio.core.persistence import ConcurrentWriteError
+
+    path = tmp_path / "sessions.json"
+    first = SessionStore(path)
+    session = Session(name="prod", host="prod.example")
+    first.upsert(session)
+    stale = SessionStore(path)
+
+    first.update(session.id, lambda item: setattr(item, "host", "new.example"))
+    with pytest.raises(ConcurrentWriteError):
+        stale.update(session.id, lambda item: setattr(item, "host", "stale.example"))
+
+    assert stale.get(session.id).host == "prod.example"
+    stale.load()
+    assert stale.get(session.id).host == "new.example"
+
+
 def test_update_concurrent_readers_and_writers(tmp_path):
     import threading
 

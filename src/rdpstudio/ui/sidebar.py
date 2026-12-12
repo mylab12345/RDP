@@ -516,7 +516,7 @@ class SessionTree(QWidget):
 
         # top-level sessions first — pinned sessions float to the top
         def _sort_key(x: Session):
-            return (not x.options.get("pinned", False), x.display_name().lower())
+            return (not x.favorite, x.display_name().lower())
 
         for s in sorted(groups.get("", []), key=_sort_key):
             self._add_session_item(self.tree.invisibleRootItem(), s, reg)
@@ -576,7 +576,7 @@ class SessionTree(QWidget):
             self.tag_filter.blockSignals(blocker)
 
     def _add_session_item(self, parent, s: Session, reg) -> None:
-        pinned = bool(s.options.get("pinned", False))
+        pinned = bool(s.favorite)
         label = f"★ {s.display_name()}" if pinned else s.display_name()
         item = QTreeWidgetItem([label])
         item.setData(0, ROLE_ID, s.id)
@@ -670,7 +670,7 @@ class SessionTree(QWidget):
             session_id = item.data(0, ROLE_ID)
             if session_id:
                 s = self.store.get(session_id)
-                pinned = bool(s and s.options.get("pinned", False))
+                pinned = bool(s and s.favorite)
                 menu.addAction(icon("connect"), "Connect", lambda: self.connectRequested.emit(session_id))
                 if s and s.protocol == "ssh":
                     menu.addAction(icon("folder"), "Browse files (SFTP)", lambda: self.sftpRequested.emit(session_id))
@@ -764,7 +764,7 @@ class SessionTree(QWidget):
 
     def _toggle_pin(self, session_id: str) -> None:
         def _flip(s) -> None:
-            s.options["pinned"] = not s.options.get("pinned", False)
+            s.favorite = not s.favorite
 
         if self.store.update(session_id, _flip) is None:
             return

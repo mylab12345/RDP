@@ -631,6 +631,8 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         # Open (non-modal) tool dialogs keyed by controller id — reuse instead
         # of stacking a new window on every click.
         self._tool_dialogs: dict[tuple[int, str], QWidget] = {}
+        self._deferred_close_tabs: set[int] = set()
+        self._shutdown_retry_pending = False
 
         self._build_menu()
         self._build_toolbar()
@@ -1819,6 +1821,35 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
                 log.debug("recent-session tracking failed", exc_info=True)
         return tab
 
+    def _defer_tab_close(self, tab: SessionTab, finished_signal) -> None:
+        """Retain a tab until its owned dialog/worker reports shutdown."""
+        key = id(tab)
+        if key in self._deferred_close_tabs:
+            return
+        self._deferred_close_tabs.add(key)
+        finished_signal.connect(
+            lambda *_args, target=tab: QTimer.singleShot(
+                0, lambda: self._resume_deferred_tab_close(target)
+            )
+        )
+
+    def _resume_deferred_tab_close(self, tab: SessionTab) -> None:
+        self._deferred_close_tabs.discard(id(tab))
+        index = self.tabs.indexOf(tab)
+        if index >= 0:
+            self.close_tab(index)
+
+    def _defer_app_close(self, finished_signal) -> None:
+        """Retry application exit after the outstanding owner has stopped."""
+        if self._shutdown_retry_pending:
+            return
+        self._shutdown_retry_pending = True
+        finished_signal.connect(self._resume_app_close)
+
+    def _resume_app_close(self, *_args) -> None:
+        self._shutdown_retry_pending = False
+        QTimer.singleShot(0, self.close)
+
     def close_tab(self, index: int) -> None:
         """Close a session tab and fully clear all related state.
 
@@ -1851,8 +1882,14 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
                     try:
                         d_ctrl = getattr(other_dlg, "controller", None) or getattr(other_dlg, "_controller", None)
                         if key[0] == cid or d_ctrl is controller or id(d_ctrl) == cid:
+                            if not other_dlg.close():
+                                finished = getattr(other_dlg, "shutdownComplete", None)
+                                if finished is None:
+                                    finished = getattr(other_dlg, "finished", None)
+                                if finished is not None:
+                                    self._defer_tab_close(widget, finished)
+                                return
                             self._tool_dialogs.pop(key, None)
-                            other_dlg.close()
                             other_dlg.deleteLater()
                     except Exception:
                         continue
@@ -1877,17 +1914,20 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
                 log.debug("terminal cleanup failed", exc_info=True)
 
             # Stop the controller — blocking stop for thorough teardown
+            stopped = True
             try:
                 if hasattr(controller, "stop_blocking"):
-                    controller.stop_blocking("closed by user")
+                    stopped = controller.stop_blocking("closed by user")
                 else:
                     controller.stop("closed by user")
             except Exception:
                 log.exception("error stopping session controller")
-            finally:
-                # Always clear tracking structures even if stop() raised
-                self._last_connected_info.pop(cid, None)
-                self.controllers.pop(cid, None)
+            if stopped is False:
+                self._defer_tab_close(widget, controller.shutdownComplete)
+                return
+            # Clear tracking only after every owned worker has exited.
+            self._last_connected_info.pop(cid, None)
+            self.controllers.pop(cid, None)
 
             # Disconnect signals to prevent post-deletion callbacks
             for sig_name in ("stateChanged", "statusInfo", "finished", "reconnectScheduled", "widgetChanged", "transportUp", "titleChanged"):
@@ -2431,18 +2471,32 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         tab strip and shows the dashboard, keeping the app running and
         ready to accept new connections.
         """
-        # Close all tool dialogs first for clean shutdown
+        # Close tool dialogs first. A transfer may need longer than the
+        # bounded close wait; if so, keep the main window and dialog owners
+        # alive and retry application exit only after their workers stop.
         global _MAIN
-        if _MAIN is self:
-            _MAIN = None
-        theme.remove_theme_changed_callback(self._refresh_theme)
         for dlg in list(self._tool_dialogs.values()):
             try:
-                dlg.close()
+                if not dlg.close():
+                    finished = getattr(dlg, "shutdownComplete", None)
+                    if finished is None:
+                        finished = getattr(dlg, "finished", None)
+                    if finished is not None:
+                        self._defer_app_close(finished)
+                    event.ignore()
+                    return
+            except Exception:
+                log.exception("error closing tool dialog")
+        for dlg in list(self._tool_dialogs.values()):
+            try:
                 dlg.deleteLater()
             except Exception:
                 pass
         self._tool_dialogs.clear()
+
+        if _MAIN is self:
+            _MAIN = None
+        theme.remove_theme_changed_callback(self._refresh_theme)
         self.monitor_bar.shutdown()
 
         for i in range(self.tabs.count()):
@@ -2454,10 +2508,14 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
                         w.cleanup_session_state()
                     except Exception:
                         pass
-                    # Blocking teardown: the event loop won't run again after
-                    # closeEvent, so deferred shutdowns would leave worker
-                    # threads alive at exit.
-                    w.controller.stop_blocking("app closed")
+                    # A timed-out join is not permission to destroy a running
+                    # QThread. Keep the application alive and retry close when
+                    # the controller emits shutdownComplete.
+                    stopped = w.controller.stop_blocking("app closed")
+                    if stopped is False:
+                        self._defer_app_close(w.controller.shutdownComplete)
+                        event.ignore()
+                        return
                 except Exception:
                     log.exception("error stopping session on shutdown")
         self._last_connected_info.clear()

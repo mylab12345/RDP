@@ -41,6 +41,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Optional OS-backed master unlock (Windows Credential Manager, macOS Keychain,
+# Secret Service/KWallet providers where configured). Never enabled by default.
+keyring = ["keyring>=25"]
 # Windows niceties: ConPTY-backed local shell (optional, graceful fallback)
 win = [
   "pywinpty>=2.2; platform_system=='Windows'",

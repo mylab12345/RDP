@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
 import re
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 from .coerce import as_bool, as_float, as_int, as_text
 from .crypto import MAX_KDF_ITERATIONS
-from .persistence import atomic_write_text
+from .persistence import (
+    ConcurrentWriteError,
+    StateFormatError,
+    UnsupportedStateFormatError,
+    atomic_write_text,
+    backup_state_file,
+    migrate_state_document,
+    quarantine_state_file,
+    state_fingerprint,
+)
 
 # Theme ids accepted in settings.json. The default is a compact, dark
 # connection-manager chrome inspired by mRemoteNG; Studio Dark and MobaXterm
@@ -29,6 +40,18 @@ THEME_IDS = {tid for tid, _ in THEME_CHOICES}
 DARK_THEMES = {"mremoteng", "studio_dark", "mobaxterm_dark", "midnight", "dracula", "ocean", "contrast"}
 # Fallback for a missing/unknown theme id (hand-edited or older settings.json).
 DEFAULT_THEME = "mremoteng"
+_SETTINGS_FORMAT = 2
+
+
+def _migrate_settings_v0(data: dict) -> dict:
+    return data
+
+
+def _migrate_settings_v1(data: dict) -> dict:
+    return data
+
+
+_SETTINGS_MIGRATIONS = {0: _migrate_settings_v0, 1: _migrate_settings_v1}
 
 _HEX_COLOR_RE = re.compile(r"^#?[0-9a-fA-F]{6}$")
 
@@ -281,15 +304,38 @@ class Settings:
     # [{"name": str, "session_ids": [str], "created_at": float}]
     session_snapshots: list = field(default_factory=list)
 
+    # Runtime-only optimistic concurrency metadata; never serialized.
+    _source_path: str = field(default="", repr=False, compare=False)
+    _source_fingerprint: str | None = field(default=None, repr=False, compare=False)
+    _saved_state: dict = field(default_factory=dict, repr=False, compare=False)
+
     # ------------------------------------------------------------------
+    def __post_init__(self) -> None:
+        self._saved_state = self._persistent_state()
+
+    def _persistent_state(self) -> dict:
+        return {
+            item.name: copy.deepcopy(getattr(self, item.name))
+            for item in fields(self)
+            if not item.name.startswith("_")
+        }
+
     def to_dict(self) -> dict:
-        return asdict(self)
+        data = self._persistent_state()
+        data["format"] = _SETTINGS_FORMAT
+        return data
 
     @classmethod
     def from_dict(cls, d: object) -> Settings:
         if not isinstance(d, dict):
             return cls()
-        valid = {f.name for f in fields(cls)}
+        try:
+            d, _migrated = migrate_state_document(
+                d, _SETTINGS_FORMAT, _SETTINGS_MIGRATIONS
+            )
+        except StateFormatError:
+            return cls()
+        valid = {f.name for f in fields(cls) if not f.name.startswith("_")}
         kwargs = {key: value for key, value in d.items() if key in valid}
         try:
             s = cls(**kwargs)
@@ -382,6 +428,7 @@ class Settings:
         s.dashboard_layout = coerce_dashboard_layout(s.dashboard_layout)
         if not isinstance(s.geometry, dict):
             s.geometry = {}
+        s._saved_state = s._persistent_state()
         return s
 
     def touch_recent_session(self, session_id: str) -> None:
@@ -394,16 +441,64 @@ class Settings:
 
     @classmethod
     def load(cls, path: Path) -> Settings:
+        if not path.exists():
+            return cls()
+
+        def recovery_defaults() -> Settings:
+            # If quarantine fails, the None fingerprint makes the next save
+            # conflict with the still-present original instead of overwriting it.
+            settings = cls()
+            settings._source_path = str(path.resolve())
+            settings._source_fingerprint = None
+            return settings
+
         try:
-            if path.exists():
-                return cls.from_dict(json.loads(path.read_text(encoding="utf-8")))
-        except (json.JSONDecodeError, OSError, UnicodeDecodeError):
-            pass
-        return cls()
+            raw_bytes = path.read_bytes()
+            document = json.loads(raw_bytes.decode("utf-8"))
+            migrated_document, migrated = migrate_state_document(
+                document, _SETTINGS_FORMAT, _SETTINGS_MIGRATIONS
+            )
+        except UnsupportedStateFormatError:
+            try:
+                quarantine_state_file(path, label="unsupported")
+            except OSError:
+                pass
+            return recovery_defaults()
+        except (StateFormatError, json.JSONDecodeError, OSError, UnicodeDecodeError):
+            try:
+                quarantine_state_file(path, label="corrupt")
+            except OSError:
+                pass
+            return recovery_defaults()
+
+        settings = cls.from_dict(migrated_document)
+        settings._source_path = str(path.resolve())
+        settings._source_fingerprint = hashlib.sha256(raw_bytes).hexdigest()
+        if migrated:
+            try:
+                settings.save(path)
+            except Exception:  # noqa: BLE001 — keep loaded values if upgrade write fails
+                pass
+        return settings
 
     def save(self, path: Path) -> None:
-        atomic_write_text(
-            path,
-            json.dumps(self.to_dict(), indent=2),
-            prefix=".settings-",
-        )
+        resolved = str(path.resolve())
+        saved_state = copy.deepcopy(self._saved_state)
+        try:
+            current = state_fingerprint(path)
+            if self._source_path == resolved and current != self._source_fingerprint:
+                raise ConcurrentWriteError(
+                    f"settings file changed on disk since it was loaded: {path}"
+                )
+            if current is not None:
+                backup_state_file(path)
+            payload = json.dumps(self.to_dict(), indent=2)
+            atomic_write_text(path, payload, prefix=".settings-")
+        except BaseException:
+            for name, value in saved_state.items():
+                setattr(self, name, copy.deepcopy(value))
+            raise
+
+        self._source_path = resolved
+        self._source_fingerprint = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        self._saved_state = self._persistent_state()

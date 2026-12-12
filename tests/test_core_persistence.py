@@ -9,8 +9,13 @@ import stat
 import pytest
 
 from rdpstudio.core.persistence import (
+    ConcurrentWriteError,
+    UnsupportedStateFormatError,
     atomic_write_text,
     atomic_write_via_path,
+    backup_state_file,
+    migrate_state_document,
+    quarantine_state_file,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.regression]
@@ -59,6 +64,110 @@ def test_path_writer_failure_is_transactional(tmp_path):
 
     assert path.read_text(encoding="utf-8") == "trusted old key\n"
     assert list(tmp_path.glob(".known-hosts-*")) == []
+
+
+def test_state_migration_registry_and_future_version_guard():
+    upgraded, changed = migrate_state_document(
+        {"format": 1, "value": "kept"},
+        2,
+        {1: lambda document: {**document, "new_field": True}},
+    )
+    assert changed is True
+    assert upgraded == {"format": 2, "value": "kept", "new_field": True}
+
+    with pytest.raises(UnsupportedStateFormatError):
+        migrate_state_document({"format": 9}, 2, {})
+
+    nested = {"format": 1, "items": [{"value": "original"}]}
+
+    def mutate_nested(document):
+        document["items"][0]["value"] = "migrated"
+        return document
+
+    copied, _ = migrate_state_document(nested, 2, {1: mutate_nested})
+    assert copied["items"][0]["value"] == "migrated"
+    assert nested["items"][0]["value"] == "original"
+
+
+def test_state_backup_and_quarantine_preserve_private_original_bytes(tmp_path):
+    source = tmp_path / "sessions.json"
+    source.write_text("sensitive prior state", encoding="utf-8")
+
+    backup = backup_state_file(source)
+    assert backup == tmp_path / "sessions.json.bak"
+    assert backup.read_text(encoding="utf-8") == "sensitive prior state"
+    if os.name == "posix":
+        assert stat.S_IMODE(backup.stat().st_mode) == 0o600
+
+    quarantined = quarantine_state_file(source, label="unsupported")
+    assert quarantined is not None and not source.exists()
+    assert quarantined.read_text(encoding="utf-8") == "sensitive prior state"
+    assert "unsupported" in quarantined.name
+    if os.name == "posix":
+        assert stat.S_IMODE(quarantined.stat().st_mode) == 0o600
+
+
+def test_settings_load_migrates_with_backup_and_detects_external_writer(tmp_path):
+    from rdpstudio.core.settings import Settings
+
+    path = tmp_path / "settings.json"
+    legacy = '{"theme": "ocean", "font_size": 12}'
+    path.write_text(legacy, encoding="utf-8")
+
+    loaded = Settings.load(path)
+    assert loaded.theme == "ocean"
+    assert json.loads(path.read_text(encoding="utf-8"))["format"] == 2
+    assert (tmp_path / "settings.json.bak").read_text(encoding="utf-8") == legacy
+
+    second = Settings.load(path)
+    loaded.theme = "contrast"
+    loaded.save(path)
+    second.theme = "dracula"
+    with pytest.raises(ConcurrentWriteError):
+        second.save(path)
+    assert second.theme == "ocean"
+
+
+def test_settings_write_failure_rolls_back_memory_and_preserves_disk(tmp_path, monkeypatch):
+    from rdpstudio.core import settings as settings_module
+    from rdpstudio.core.settings import Settings
+
+    path = tmp_path / "settings.json"
+    settings = Settings(theme="ocean")
+    settings.save(path)
+    original = path.read_text(encoding="utf-8")
+    settings.theme = "contrast"
+
+    def fail_write(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(settings_module, "atomic_write_text", fail_write)
+    with pytest.raises(OSError, match="disk full"):
+        settings.save(path)
+
+    assert settings.theme == "ocean"
+    assert path.read_text(encoding="utf-8") == original
+
+
+def test_settings_quarantine_failure_does_not_overwrite_original(tmp_path, monkeypatch):
+    from rdpstudio.core import settings as settings_module
+    from rdpstudio.core.settings import Settings
+
+    path = tmp_path / "settings.json"
+    original = '{"format": 99, "theme": "future"}'
+    path.write_text(original, encoding="utf-8")
+
+    def fail_quarantine(*_args, **_kwargs):
+        raise OSError("read-only state directory")
+
+    monkeypatch.setattr(settings_module, "quarantine_state_file", fail_quarantine)
+    settings = Settings.load(path)
+    settings.theme = "contrast"
+    with pytest.raises(ConcurrentWriteError):
+        settings.save(path)
+
+    assert settings.theme == "mremoteng"
+    assert path.read_text(encoding="utf-8") == original
 
 
 @pytest.mark.integration

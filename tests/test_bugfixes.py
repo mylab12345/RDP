@@ -416,7 +416,7 @@ def test_controllers_have_stop_blocking(home, qtapp):
     local = LocalShellController(Session(protocol=PROTOCOL_LOCAL), ctx)
     for c in (ssh, local):
         assert callable(getattr(c, "stop_blocking", None))
-        c.stop_blocking("test exit")  # must not raise even with nothing running
+        assert c.stop_blocking("test exit") is True  # idle controllers stop synchronously
 
 
 def test_share_password_rejects_unbounded_kdf():
