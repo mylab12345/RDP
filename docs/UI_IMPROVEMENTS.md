@@ -13,26 +13,27 @@ status-bar padding without changing session behavior or hiding MobaXterm tools.
 | **Preserved behavior** | The MobaXterm light/dark colors, sidebar rail, tools page, terminal, and session actions remain intact. |
 | **Validation** | Added coverage that both MobaXterm palettes receive the compact chrome while Studio Dark remains unchanged. |
 
-## Round 12 — mRemoteNG-inspired dark connection manager (2026-12)
+## Round 14 — mRemoteNG UI and UX parity (2026-12)
 
-The default chrome now follows a compact sysadmin desktop layout: a top
-command bar, searchable left Connections tree with folders, central tabbed
-sessions, a right-side configuration inspector, and a bottom live status bar.
-The dark palette uses square Windows-style controls, restrained blue selection,
-and monospace connection values. The icon rail is replaced by a small in-pane
-Tools switcher in this theme; the existing rail remains available in Studio
-and MobaXterm themes. This is a presentation-only change: saved sessions, the
-`:3389` RDP quick-connect rule, SSH defaults, credential handling, and protocol
-controllers are unchanged. Both protocols use the same tab and tree flow.
+The default workspace follows the classic mRemoteNG desktop shown in the
+upstream `v1.78.2-dev` documentation: a four-menu strip, compact Connect row,
+left Connections tree with a resizable Config pane below it, a blank tabbed
+session canvas, and a dockable Notifications panel along the bottom. The
+classic light-gray/Windows-blue palette and dense square controls replace the
+previous dark three-column interpretation. The vertical Sessions/Tools rail,
+welcome dashboard, and modern per-tab header remain available in the other
+selectable themes. KB-Remote keeps its own product identity and all existing
+SSH/RDP/local protocol controllers, saved-session editing, credential safety,
+keyboard access, and routing. Quick Connect remains automatic by default (SSH
+unless an explicit RDP port is supplied), with an optional SSH/RDP selector.
 
 | Area | Change |
 |---|---|
-| **Default theme** | Updated `mremoteng` to a dark compact palette and selected it for new profiles; Studio Dark and all previous palettes remain available. |
-| **Sysadmin workspace** | Kept the flat top command bar, added a three-column workbench with resizable session/config panels, and retained the bottom connection-state bar. |
-| **Connections pane** | The default theme hides the vertical rail, labels the saved-session tree **Connections**, keeps folders and live search, and exposes Tools / Connections navigation and a collapse control. |
-| **Configuration inspector** | Added Host, Port, User, Password, Protocol, and Display properties with a safe masked-password indicator. Connect opens a new tab; Edit reuses the existing session dialog and persistence path. |
-| **SSH and RDP parity** | Both protocols retain their own controller and content surface inside the same tabbed workspace; SSH keeps its terminal and file/tunnel actions, while RDP keeps its desktop surface. Double-click opens a fresh tab. Quick Connect remains SSH by default and selects RDP on port 3389. |
-| **Validation** | Added coverage for the dark mRemoteNG palette, three-pane layout, connection inspector, and unchanged SSH/RDP quick-connect routing. |
+| **Reference layout** | Four top-level menus; classic Connect toolbar; blank central workspace; Connections/Config split at left; resizable, closable Notifications dock at bottom. |
+| **Connections and Config UX** | Classic Connections pane keeps folder navigation, keyboard/double-click open, context actions, and bottom search. Config keeps a masked password indicator and routes Connect/Edit to the existing secure session flows. |
+| **Protocol parity** | SSH and RDP share the tabbed workspace; SSH retains terminal, SFTP, monitor, and tunnel actions, while RDP retains its desktop behavior. Quick Connect supports Auto, SSH, and RDP without changing Auto routing. |
+| **Theme switching** | mRemoteNG-specific layout and tab chrome switch live with the theme; Studio Dark and MobaXterm layouts remain available. |
+| **Validation** | Added structural and routing coverage for classic panes, toolbar protocol selection, notifications, and existing session interactions. |
 
 ## Round 11 — Studio Workbench overhaul, updated icon set & dialog modernization (2026-10)
 

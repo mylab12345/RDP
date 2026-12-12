@@ -1,10 +1,10 @@
-"""Look & feel: a dark mRemoteNG-inspired default and alternate themes.
+"""Look & feel: a light mRemoteNG-style default and alternate themes.
 
-The default chrome is a compact, dark connection manager with a left
-Connections tree, flat toolbar, tabbed sessions, and a right-side configuration
-inspector. Studio Dark, MobaXterm, Midnight, Dracula, Ocean, and high-contrast
-palettes remain available in View → Theme; every palette shares the same
-protocol-aware session widgets and interaction paths.
+The default chrome is a compact, light connection manager with a left
+Connections tree, a Config inspector below it, a blank tabbed workspace, and a
+bottom Notifications dock. Studio Dark, MobaXterm, Midnight, Dracula, Ocean,
+and high-contrast palettes remain available in View → Theme; every palette
+shares the same protocol-aware session widgets and interaction paths.
 
 No bundled fonts or extra resources — only system fonts and SVG icons.
 """

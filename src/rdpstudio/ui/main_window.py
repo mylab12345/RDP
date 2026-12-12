@@ -7,11 +7,12 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
+    QDockWidget,
     QFileDialog,
     QFormLayout,
     QFrame,
@@ -19,6 +20,8 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -73,6 +76,10 @@ _TAB_STRIP_LABELS = {
 _MAIN = None
 
 
+class _NotificationRelay(QObject):
+    """Marshal worker-thread event-bus notifications onto the GUI thread."""
+
+    notification = Signal(str, object)
 
 
 def get_main_window(widget=None) -> MainWindow | None:
@@ -110,6 +117,7 @@ class ConnectionConfigPanel(QWidget):
         self.setObjectName("configPanel")
         self.setMinimumWidth(238)
         self.setMaximumWidth(360)
+        self._classic_mode = False
         self._session_id = ""
         self._fields: dict[str, QLineEdit] = {}
 
@@ -120,12 +128,13 @@ class ConnectionConfigPanel(QWidget):
         header = QWidget()
         header.setObjectName("configHeader")
         header_layout = QVBoxLayout(header)
+        self._header_layout = header_layout
         header_layout.setContentsMargins(11, 11, 11, 9)
         header_layout.setSpacing(3)
 
-        eyebrow = QLabel("CONNECTION CONFIG")
-        eyebrow.setObjectName("configEyebrow")
-        header_layout.addWidget(eyebrow)
+        self._eyebrow = QLabel("CONNECTION CONFIG")
+        self._eyebrow.setObjectName("configEyebrow")
+        header_layout.addWidget(self._eyebrow)
 
         self._title = QLabel("No connection selected")
         self._title.setObjectName("configTitle")
@@ -146,6 +155,7 @@ class ConnectionConfigPanel(QWidget):
         fields_widget = QWidget()
         fields_widget.setObjectName("configForm")
         form = QFormLayout(fields_widget)
+        self._form_layout = form
         form.setContentsMargins(10, 11, 10, 8)
         form.setHorizontalSpacing(8)
         form.setVerticalSpacing(7)
@@ -153,10 +163,11 @@ class ConnectionConfigPanel(QWidget):
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
 
         for key, label_text in (
+            ("name", "Name"),
             ("host", "Host"),
             ("port", "Port"),
-            ("user", "User"),
-            ("password", "Password"),
+            ("user", "Username"),
+            ("password", "Password protected"),
             ("protocol", "Protocol"),
             ("display", "Display"),
         ):
@@ -180,6 +191,7 @@ class ConnectionConfigPanel(QWidget):
         actions = QWidget()
         actions.setObjectName("configActions")
         actions_layout = QHBoxLayout(actions)
+        self._actions_layout = actions_layout
         actions_layout.setContentsMargins(10, 8, 10, 8)
         actions_layout.setSpacing(6)
 
@@ -234,6 +246,7 @@ class ConnectionConfigPanel(QWidget):
             else:
                 display = "SSH terminal"
             values = {
+                "name": session.display_name(),
                 "host": session.host if not local else "Local machine",
                 "port": port,
                 "user": session.username if not local else "Current user",
@@ -256,6 +269,39 @@ class ConnectionConfigPanel(QWidget):
         self._fields["password"].setToolTip(password_tip)
         self._connect_button.setEnabled(session is not None)
         self._edit_button.setEnabled(session is not None)
+
+    def set_classic_mode(self, classic: bool) -> None:
+        """Use the compact mRemoteNG-style property grid when docked at left."""
+        classic = bool(classic)
+        if classic == self._classic_mode:
+            return
+        self._classic_mode = classic
+        self.setMinimumWidth(0 if classic else 238)
+        self.setMaximumWidth(16777215 if classic else 360)
+        self._eyebrow.setText("Config" if classic else "CONNECTION CONFIG")
+        self._title.setVisible(not classic)
+        self._summary.setVisible(not classic)
+        self.setProperty("classic", classic)
+        if classic:
+            self._header_layout.setContentsMargins(7, 4, 7, 3)
+            self._form_layout.setContentsMargins(6, 4, 6, 4)
+            self._form_layout.setVerticalSpacing(2)
+            self._actions_layout.setContentsMargins(6, 4, 6, 4)
+            self._hint.setContentsMargins(6, 0, 6, 5)
+            for field in self._fields.values():
+                field.setMinimumHeight(19)
+        else:
+            self._header_layout.setContentsMargins(11, 11, 11, 9)
+            self._form_layout.setContentsMargins(10, 11, 10, 8)
+            self._form_layout.setVerticalSpacing(7)
+            self._actions_layout.setContentsMargins(10, 8, 10, 8)
+            self._hint.setContentsMargins(10, 0, 10, 10)
+            for field in self._fields.values():
+                field.setMinimumHeight(26)
+        style = self.style()
+        style.unpolish(self)
+        style.polish(self)
+        self.update()
 
     def refresh_theme(self) -> None:
         """Refresh icons after a live palette change."""
@@ -295,6 +341,7 @@ class SessionTab(QWidget):
 
         # ── Modern session header — distinct surface from terminal ──
         header = _ResponsiveBar()
+        self._session_header = header
         header.setObjectName("sessionHeader")
         header.setMinimumHeight(46)
         header.setMaximumHeight(46)
@@ -452,6 +499,7 @@ class SessionTab(QWidget):
         line.setFrameShape(QFrame.Shape.HLine)
         line.setObjectName("sessionDivider")
         line.setFixedHeight(1)
+        self._session_divider = line
         layout.addWidget(line)
 
         # Terminal container — distinct, isolated surface
@@ -473,6 +521,13 @@ class SessionTab(QWidget):
         controller.statusInfo.connect(self._on_status)
         controller.finished.connect(self._on_finished)
         controller.reconnectScheduled.connect(self._on_reconnect_scheduled)
+        self._apply_visual_mode()
+
+    def _apply_visual_mode(self) -> None:
+        """Use native compact tabs in the mRemoteNG workspace."""
+        classic = theme.current_theme() == "mremoteng"
+        self._session_header.setVisible(not classic)
+        self._session_divider.setVisible(not classic)
 
     def set_broadcast(self, enabled: bool) -> None:
         """Show/hide the broadcast badge for MultiExec mode."""
@@ -554,6 +609,7 @@ class SessionTab(QWidget):
             btn.setIcon(icon(icon_name, tint))
         # Re-runs chip colour, button icon and visibility — idempotent.
         self._on_state(self.controller.state())
+        self._apply_visual_mode()
 
     def _on_state(self, state: str) -> None:
         pal = palette()
@@ -673,7 +729,18 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         self.main_splitter.setHandleWidth(4)
 
         self.sidebar = SessionTree(self.ctx.store, settings=self.ctx.settings)
-        self.main_splitter.addWidget(self.sidebar)
+        self.sidebar_dock = QWidget()
+        self.sidebar_dock.setObjectName("sidebarDock")
+        sidebar_layout = QVBoxLayout(self.sidebar_dock)
+        sidebar_layout.setContentsMargins(0, 0, 0, 0)
+        sidebar_layout.setSpacing(0)
+        self.sidebar_splitter = QSplitter(Qt.Orientation.Vertical, self.sidebar_dock)
+        self.sidebar_splitter.setObjectName("sidebarStack")
+        self.sidebar_splitter.setHandleWidth(4)
+        self.sidebar_splitter.addWidget(self.sidebar)
+        self.sidebar_splitter.setStretchFactor(0, 3)
+        sidebar_layout.addWidget(self.sidebar_splitter)
+        self.main_splitter.addWidget(self.sidebar_dock)
 
         # Center tabbed container
         tabs_wrap = QWidget()
@@ -798,9 +865,13 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         csl.setContentsMargins(0, 0, 0, 0)
         csl.setSpacing(0)
         csl.addWidget(self._empty, 1)
+        self._blank_workspace = QWidget()
+        self._blank_workspace.setObjectName("blankWorkspace")
+        csl.addWidget(self._blank_workspace, 1)
         csl.addWidget(self._tabs_container, 1)
         self._center_layout = csl
         self._empty.setVisible(True)
+        self._blank_workspace.setVisible(False)
         self._tabs_container.setVisible(False)
 
         tl.addWidget(self._center_stack, 1)
@@ -830,6 +901,33 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         self.main_splitter.setSizes([240, 1100])
 
         self.setCentralWidget(self.main_splitter)
+        self.notifications_dock = self._build_notifications_dock()
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.notifications_dock)
+        self.resizeDocks([self.notifications_dock], [150], Qt.Orientation.Vertical)
+        saved_notifications_height = self.ctx.settings.geometry.get("notifications_height")
+        if isinstance(saved_notifications_height, int) and 90 <= saved_notifications_height <= 600:
+            self.resizeDocks(
+                [self.notifications_dock], [saved_notifications_height], Qt.Orientation.Vertical
+            )
+        self._notification_relay = _NotificationRelay(self)
+        self._notification_relay.notification.connect(
+            self._append_notification, Qt.ConnectionType.QueuedConnection
+        )
+        self._unsubscribe_notifications = self.ctx.bus.subscribe(
+            "session/connected",
+            lambda payload: self._notification_relay.notification.emit("Connected", dict(payload)),
+        )
+        self._notifications_preferred_visible = self._act_notifications.isChecked()
+        self.notifications_dock.visibilityChanged.connect(self._sync_notifications_action)
+        self._notifications_pin_btn.clicked.connect(
+            lambda docked: self.notifications_dock.setFloating(not docked)
+        )
+        self.notifications_dock.topLevelChanged.connect(
+            lambda floating: self._notifications_pin_btn.setChecked(not floating)
+        )
+        self._notifications_close_btn.clicked.connect(self._close_notifications)
+        self._act_notifications.toggled.connect(self._on_notifications_toggled)
+        self._act_config_panel.toggled.connect(self._toggle_config_panel)
 
         # Sidebar events
         self.sidebar.connectRequested.connect(self.connect_session)
@@ -878,8 +976,153 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         )
         self._sync_sidebar_actions()
 
+        # Move the connection inspector beneath the Connections tree only in
+        # the classic theme; other themes keep the original right-side panel.
+        self._apply_classic_layout()
+
         # Mouse-driven docking (edges + grips) and the saved tab strip edge.
         self._setup_docking()
+
+    def _build_notifications_dock(self) -> QDockWidget:
+        """Build the resizable bottom Notifications panel from the reference UI."""
+        dock = QDockWidget("Notifications", self)
+        dock.setObjectName("notificationsDock")
+        dock.setAllowedAreas(Qt.DockWidgetArea.BottomDockWidgetArea)
+        dock.setFeatures(
+            QDockWidget.DockWidgetFeature.DockWidgetClosable
+            | QDockWidget.DockWidgetFeature.DockWidgetFloatable
+            | QDockWidget.DockWidgetFeature.DockWidgetMovable
+        )
+        dock.setMinimumHeight(90)
+
+        title_bar = QWidget(dock)
+        title_bar.setObjectName("notificationTitleBar")
+        title_layout = QHBoxLayout(title_bar)
+        title_layout.setContentsMargins(7, 1, 4, 1)
+        title_layout.setSpacing(4)
+        title = QLabel("Notifications")
+        title.setObjectName("notificationTitle")
+        title_layout.addWidget(title)
+        title_layout.addStretch(1)
+
+        self._notifications_pin_btn = QToolButton(title_bar)
+        self._notifications_pin_btn.setObjectName("notificationPin")
+        self._notifications_pin_btn.setText("⌖")
+        self._notifications_pin_btn.setCheckable(True)
+        self._notifications_pin_btn.setChecked(True)
+        self._notifications_pin_btn.setAccessibleName("Float or dock Notifications")
+        self._notifications_pin_btn.setToolTip("Float or dock the Notifications panel")
+        self._notifications_pin_btn.setFixedSize(22, 20)
+        title_layout.addWidget(self._notifications_pin_btn)
+
+        self._notifications_close_btn = QToolButton(title_bar)
+        self._notifications_close_btn.setObjectName("notificationClose")
+        self._notifications_close_btn.setText("×")
+        self._notifications_close_btn.setAccessibleName("Close Notifications panel")
+        self._notifications_close_btn.setToolTip("Hide Notifications")
+        self._notifications_close_btn.setFixedSize(22, 20)
+        title_layout.addWidget(self._notifications_close_btn)
+        dock.setTitleBarWidget(title_bar)
+
+        body = QWidget(dock)
+        body_layout = QVBoxLayout(body)
+        body_layout.setContentsMargins(1, 0, 1, 1)
+        body_layout.setSpacing(0)
+        self._notifications_list = QListWidget(body)
+        self._notifications_list.setObjectName("notificationList")
+        self._notifications_list.setAccessibleName("Application notifications")
+        self._notifications_list.setAlternatingRowColors(False)
+        self._notifications_list.setFrameShape(QFrame.Shape.NoFrame)
+        body_layout.addWidget(self._notifications_list)
+        dock.setWidget(body)
+        return dock
+
+    def _append_notification(self, event_name: str, payload: object) -> None:
+        """Append safe session metadata; never surface credentials in the dock."""
+        if not hasattr(self, "_notifications_list") or not isinstance(payload, dict):
+            return
+        protocol = str(payload.get("protocol") or "session").upper()
+        host = str(payload.get("host") or "")
+        username = str(payload.get("username") or "")
+        identity = f"{username}@{host}" if username and host else (host or username)
+        detail = f"{protocol} connected" if event_name == "Connected" else event_name
+        if identity:
+            detail = f"{detail} — {identity}"
+        item = QListWidgetItem(f"{time.strftime('%H:%M:%S')}  {detail}")
+        item.setToolTip(detail)
+        self._notifications_list.insertItem(0, item)
+        while self._notifications_list.count() > 200:
+            self._notifications_list.takeItem(self._notifications_list.count() - 1)
+
+    def _sync_notifications_action(self, visible: bool) -> None:
+        action = getattr(self, "_act_notifications", None)
+        if action is not None:
+            action.blockSignals(True)
+            action.setChecked(bool(visible))
+            action.blockSignals(False)
+
+    def _on_notifications_toggled(self, visible: bool) -> None:
+        self._notifications_preferred_visible = bool(visible)
+        if theme.current_theme() == "mremoteng":
+            self.notifications_dock.setVisible(bool(visible))
+
+    def _close_notifications(self) -> None:
+        self._notifications_preferred_visible = False
+        self._sync_notifications_action(False)
+        self.notifications_dock.hide()
+
+    def _toggle_config_panel(self, visible: bool) -> None:
+        self.config_panel.setVisible(bool(visible))
+
+    def _apply_classic_layout(self) -> None:
+        """Match mRemoteNG's Connections/Config/Notifications pane topology."""
+        classic = theme.current_theme() == "mremoteng"
+        if classic:
+            if self.sidebar_splitter.indexOf(self.config_panel) < 0:
+                self.sidebar_splitter.addWidget(self.config_panel)
+                self.sidebar_splitter.setStretchFactor(0, 3)
+                self.sidebar_splitter.setStretchFactor(1, 2)
+                sizes = self.ctx.settings.geometry.get("connection_panel_sizes", [300, 230])
+                if not isinstance(sizes, list) or len(sizes) != 2:
+                    sizes = [300, 230]
+                try:
+                    sizes = [max(80, int(value)) for value in sizes]
+                except (TypeError, ValueError):
+                    sizes = [300, 230]
+                self.sidebar_splitter.setSizes(sizes)
+            self.config_panel.set_classic_mode(True)
+            self.content_splitter.setHandleWidth(0)
+            self.sidebar_dock.setProperty("classic", True)
+        else:
+            if self.content_splitter.indexOf(self.config_panel) < 0:
+                self.content_splitter.addWidget(self.config_panel)
+                self.content_splitter.setStretchFactor(0, 1)
+                self.content_splitter.setStretchFactor(1, 0)
+                self.content_splitter.setSizes([840, 280])
+            self.config_panel.set_classic_mode(False)
+            self.content_splitter.setHandleWidth(4)
+            self.sidebar_dock.setProperty("classic", False)
+        self._classic_layout = classic
+        self.sidebar_dock.setProperty("side", self.sidebar_side())
+        self.tabs.setProperty("classic", classic)
+        for widget in (self.sidebar_dock, self.tabs):
+            style = widget.style()
+            style.unpolish(widget)
+            style.polish(widget)
+            widget.update()
+        self.monitor_bar.setVisible(not classic)
+        self.notifications_dock.setVisible(
+            classic and bool(getattr(self, "_notifications_preferred_visible", True))
+        )
+        self._act_notifications.setVisible(classic)
+        self._act_config_panel.blockSignals(True)
+        self._act_config_panel.setChecked(not self.config_panel.isHidden())
+        self._act_config_panel.blockSignals(False)
+        if hasattr(self, "status_label"):
+            self.statusBar().setVisible(not classic)
+        self._update_empty_state()
+        if hasattr(self, "_toolbar"):
+            self._apply_responsive_chrome(self.width() or 1380)
 
     def _sidebar_index(self) -> int:
         """Splitter slot the Sessions panel currently occupies (0 or 1).
@@ -890,7 +1133,7 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         """
         if not hasattr(self, "main_splitter") or not hasattr(self, "sidebar"):
             return 0
-        return max(0, self.main_splitter.indexOf(self.sidebar))
+        return max(0, self.main_splitter.indexOf(self.sidebar_dock))
 
     def _sidebar_width(self) -> int:
         if not hasattr(self, "main_splitter"):
@@ -1004,9 +1247,10 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         """
         side = self.sidebar_side()
         index = 0 if side == "left" else 1
-        self.main_splitter.insertWidget(index, self.sidebar)
+        self.main_splitter.insertWidget(index, self.sidebar_dock)
         self.main_splitter.setStretchFactor(0, 0 if side == "left" else 1)
         self.main_splitter.setStretchFactor(1, 1 if side == "left" else 0)
+        self.sidebar_dock.setProperty("side", side)
         self.sidebar.set_side(side)
         width = 0 if getattr(self, "_sidebar_collapsed", False) else max(220, self._last_sidebar_width)
         self._set_sidebar_width(width)
@@ -1248,6 +1492,12 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         """
         for act, icon_name in getattr(self, "_themed_actions", []):
             act.setIcon(theme.toolbar_icon(icon_name))
+        for action in (
+            getattr(self, "_act_config_panel", None),
+            getattr(self, "_act_notifications", None),
+        ):
+            if action is not None:
+                action.setIcon(theme.toolbar_icon("panel"))
         sidebar = getattr(self, "sidebar", None)
         if sidebar is not None:
             sidebar.refresh_theme()
@@ -1279,6 +1529,8 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
             w = self.tabs.widget(i)
             if isinstance(w, SessionTab):
                 w._refresh_theme()
+        self._apply_classic_layout()
+        self._update_state_chip(self.current_controller())
 
     def _bind_shortcuts(self) -> None:
         # Tab navigation shortcuts (Ctrl+Tab / Ctrl+Shift+Backtab live on the
@@ -1298,7 +1550,9 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
 
     def _update_empty_state(self) -> None:
         has_tabs = self.tabs.count() > 0
-        self._empty.setVisible(not has_tabs)
+        classic = theme.current_theme() == "mremoteng"
+        self._empty.setVisible(not has_tabs and not classic)
+        self._blank_workspace.setVisible(not has_tabs and classic)
         self._tabs_container.setVisible(has_tabs)
         # Update the tab count badge in the corner widget
         if hasattr(self, "_tab_count_label"):
@@ -1307,8 +1561,8 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
             self._tab_count_label.setVisible(count > 0)
         # Show/hide the "Close All" toolbar button
         if hasattr(self, "_close_all_btn"):
-            self._close_all_btn.setVisible(has_tabs)
-        if not has_tabs:
+            self._close_all_btn.setVisible(has_tabs and not classic)
+        if not has_tabs and not classic:
             # The welcome page goes back on screen — refresh its recents so
             # recently saved/removed sessions are current.
             self._refresh_dashboard()
@@ -1317,6 +1571,9 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         """Rebuild the welcome dashboard (recents, tiles) — only visible
         when no tabs are open, so this is cheap and side-effect free."""
         if self.tabs.count() > 0:
+            return
+        if theme.current_theme() == "mremoteng":
+            self._empty.setVisible(False)
             return
         lay = self._center_layout
         lay.removeWidget(self._empty)
@@ -1410,6 +1667,16 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         tab = self._current_tab()
         if tab is not None:
             tab.controller.request_reconnect()
+
+    def _toggle_current_session(self) -> None:
+        """Stop or reconnect the active controller from the classic Session menu."""
+        controller = self.current_controller()
+        if controller is None:
+            return
+        if controller.state() == SessionState.CONNECTED:
+            controller.stop("stopped by user")
+        else:
+            controller.request_reconnect()
 
     def _sftp_current(self) -> None:
         tab = self._current_tab()
@@ -1998,6 +2265,7 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         self.status_label = QLabel("")
         self.status_label.setObjectName("caption")
         status.addPermanentWidget(self.status_label)
+        status.setVisible(theme.current_theme() != "mremoteng")
 
     def _tab_changed(self, index: int) -> None:
         widget = self.tabs.widget(index)
@@ -2073,15 +2341,24 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
     # Live state chip (status bar)
     # ------------------------------------------------------------------
     def _update_state_chip(self, controller: SessionController | None) -> None:
-        """Mirror the current tab's session state in the status-bar chip."""
+        """Mirror the current tab's state in the status bar and Session menu."""
+        session_action = getattr(self, "_act_session_control", None)
         if controller is None:
             self.state_chip.set_color("fg_dim")
             self.state_chip.setText("STANDBY")
             self.setWindowTitle(APP_NAME)
+            if session_action is not None:
+                session_action.setEnabled(False)
             return
         state = controller.state()
         self.state_chip.set_color(STATE_COLORS.get(state, "fg_dim"))
         self.state_chip.setText((state or "").upper())
+        if session_action is not None:
+            session_action.setEnabled(True)
+            session_action.setIcon(icon("stop" if state == SessionState.CONNECTED else "connect"))
+            session_action.setText(
+                "Stop Session" if state == SessionState.CONNECTED else "Reconnect Session"
+            )
 
     def _on_tab_state_changed(self, state: str, controller: SessionController) -> None:
         if self.current_controller() is not controller:
@@ -2147,15 +2424,38 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         text = source.text().strip()
         if not text:
             return
-        for plugin in registry().editable():
-            defn = plugin.quick_connect_target(text)
-            if defn is not None:
-                self.ctx.store.upsert(defn)
-                self.sidebar.reload()
-                self.open_session(defn)
-                source.clear()
-                return
-        toast(self, "Could not parse that. Use user@host[:port] (port 3389 ⇒ RDP).", "warn")
+        selected_protocol = getattr(self, "_quick_protocol", None)
+        selected_protocol = selected_protocol.currentData() if selected_protocol is not None else "auto"
+        defn = None
+        if selected_protocol in {"ssh", "rdp"}:
+            from ..protocols.ssh.target import parse_ssh_target
+
+            target = parse_ssh_target(text)
+            if target is not None:
+                username, host, port = target
+                defn = Session(
+                    protocol=selected_protocol,
+                    host=host,
+                    port=port or default_port_for(selected_protocol),
+                    username=username,
+                )
+                defn.name = defn.target()
+        else:
+            for plugin in registry().editable():
+                defn = plugin.quick_connect_target(text)
+                if defn is not None:
+                    break
+        if defn is not None:
+            self.ctx.store.upsert(defn)
+            self.sidebar.reload()
+            self.open_session(defn)
+            source.clear()
+            return
+        if selected_protocol == "auto":
+            message = "Could not parse that. Use user@host[:port] (port 3389 selects RDP in Auto mode)."
+        else:
+            message = f"Could not parse that for {selected_protocol.upper()}. Use user@host[:port]."
+        toast(self, message, "warn")
         source.selectAll()
         source.setFocus()
 
@@ -2496,6 +2796,10 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
 
         if _MAIN is self:
             _MAIN = None
+        unsubscribe = getattr(self, "_unsubscribe_notifications", None)
+        if callable(unsubscribe):
+            unsubscribe()
+            self._unsubscribe_notifications = None
         theme.remove_theme_changed_callback(self._refresh_theme)
         self.monitor_bar.shutdown()
 
@@ -2521,6 +2825,12 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         self._last_connected_info.clear()
         self.controllers.clear()
         settings = self.ctx.settings
+        saved_geometry = settings.geometry if isinstance(settings.geometry, dict) else {}
+        connection_panel_sizes = (
+            self.sidebar_splitter.sizes()
+            if getattr(self, "_classic_layout", False) and len(self.sidebar_splitter.sizes()) == 2
+            else saved_geometry.get("connection_panel_sizes", [300, 230])
+        )
         settings.geometry = {
             "size": [self.width(), self.height()],
             "pos": [self.x(), self.y()],
@@ -2528,6 +2838,9 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
             "sidebar_collapsed": self._sidebar_collapsed,
             "sidebar_width": self._last_sidebar_width,
             "sidebar_side": self.sidebar_side(),
+            "connection_panel_sizes": connection_panel_sizes,
+            "notifications_height": self.notifications_dock.height(),
+            "notifications_visible": self._notifications_preferred_visible,
             "tabs_position": self.tabs_position(),
         }
         settings.save(paths.settings_file())

@@ -58,7 +58,6 @@ def test_menu_layout_is_moxa_style(qtapp):
         menu = action.menu()
         if menu is not None and isinstance(menu, QMenu):
             top.append(action.text().replace("&", ""))
-    assert top[:3] == ["File", "View", "Tools"], top
-    assert "Tabs" in top and "Session" in top and "Help" in top
+    assert top == ["File", "View", "Tools", "Help"], top
     win.close()
     qtapp.processEvents()

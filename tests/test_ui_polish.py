@@ -238,13 +238,13 @@ def test_mremoteng_is_default_theme() -> None:
 
     assert "mremoteng" in THEME_IDS and "studio_dark" in THEME_IDS and "mobaxterm" in THEME_IDS
     assert DARK_THEMES == {
-        "mremoteng", "studio_dark", "mobaxterm_dark", "midnight", "dracula", "ocean", "contrast",
+        "studio_dark", "mobaxterm_dark", "midnight", "dracula", "ocean", "contrast",
     }
     assert Settings().theme == "mremoteng"
     assert Settings.from_dict({"theme": "bogus"}).theme == "mremoteng"
     classic = theme.PALETTE["mremoteng"]
-    assert classic["bg"].lower() == "#191b1f"
-    assert classic["accent"].lower() == "#0072c6"
+    assert classic["bg"].lower() == "#eeeeef"
+    assert classic["accent"].lower() == "#0878c9"
     assert len(classic) == 30
     # Previous palette choices stay selectable and unchanged.
     studio = theme.PALETTE["studio_dark"]
@@ -457,7 +457,7 @@ def test_midnight_theme_registered_and_distinct(qtapp) -> None:  # noqa: ARG001
     from rdpstudio.ui import theme
 
     assert "midnight" in THEME_IDS and "midnight" in DARK_THEMES
-    assert Settings().theme == "mremoteng"  # dark classic connection-manager default
+    assert Settings().theme == "mremoteng"  # light classic connection-manager default
     assert len(theme.PALETTE["midnight"]) == 30  # full key set, no fallback gaps
     theme.apply_theme(qtapp, "midnight", animations=False)
     assert qtapp.styleSheet()

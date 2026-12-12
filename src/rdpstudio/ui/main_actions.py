@@ -8,6 +8,7 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
 from PySide6.QtWidgets import (
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -15,7 +16,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QToolBar,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -119,6 +119,24 @@ class MainActionsMixin:
         self._act_sidebar_menu.toggled.connect(self._toggle_sidebar)
         m_view.addAction(self._act_sidebar_menu)
 
+        self._act_config_panel = QAction(icon("panel"), "Connection &Config panel", self)
+        self._act_config_panel.setCheckable(True)
+        self._act_config_panel.setChecked(True)
+        self._act_config_panel.setStatusTip("Show or hide the selected connection's properties")
+        m_view.addAction(self._act_config_panel)
+
+        self._act_notifications = QAction(icon("panel"), "&Notifications", self)
+        self._act_notifications.setCheckable(True)
+        self._act_notifications.setChecked(
+            bool(
+                self.ctx.settings.geometry.get(
+                    "notifications_visible", self.ctx.settings.theme == "mremoteng"
+                )
+            )
+        )
+        self._act_notifications.setStatusTip("Show or hide the Notifications dock")
+        m_view.addAction(self._act_notifications)
+
         # Docking (mouse-first): grab a grip and shove it at an edge, or use
         # these entries. The label flips as the panel moves (see
         # _sync_sidebar_actions).
@@ -205,7 +223,11 @@ class MainActionsMixin:
         )
 
         # ── Tabs: close · manage · snapshots · navigate ──
-        m_tabs = self.menuBar().addMenu("&Tabs")
+        # Keep the four classic top-level menus (File, View, Tools, Help);
+        # tab management lives in View rather than adding a product-specific
+        # top-level menu absent from mRemoteNG.
+        m_tabs = m_view
+        m_tabs.addSeparator()
 
         self._menu_action(
             m_tabs, "close", "Close &Tab",
@@ -272,13 +294,23 @@ class MainActionsMixin:
         )
 
         # ── Session: this session's actions ──
-        m_session = self.menuBar().addMenu("&Session")
+        # Session-specific actions live in Tools to retain the classic menu bar.
+        m_session = m_tools
+        m_session.addSeparator()
 
         self._menu_action(
             m_session, "plus", "&New session…",
             "Create a new saved session (Ctrl+N)",
             self.new_session, shortcut="Ctrl+N",
         )
+        self._act_session_control = self._menu_action(
+            m_session,
+            "stop",
+            "Stop / Reconnect Session",
+            "Stop the connected session or reconnect a closed session",
+            self._toggle_current_session,
+        )
+        self._act_session_control.setEnabled(False)
         self._menu_action(
             m_session, "file", "Start / Stop Session &Logging…",
             "Capture the current session's output to a log file (Ctrl+Shift+L)",
@@ -470,12 +502,16 @@ class MainActionsMixin:
         self.quick.setObjectName("quickInput")
         self.quick.returnPressed.connect(self.quick_connect)
         self.quick.setAccessibleName("Quick connect")
-        self.quick.setToolTip("SSH by default; use :3389 for RDP (Enter to connect)")
+        self.quick.setToolTip(
+            "Auto uses SSH unless :3389 selects RDP; choose SSH or RDP explicitly (Enter)"
+        )
         ql.addWidget(self.quick, 1)
 
         qc_btn = QPushButton("Connect")
         qc_btn.setObjectName("primary")
         qc_btn.setProperty("quickGo", True)
+        qc_btn.setIcon(theme.toolbar_icon("connect"))
+        qc_btn.setIconSize(QSize(14, 14))
         qc_btn.setToolTip("Connect now (Enter)")
         qc_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         qc_btn.clicked.connect(self.quick_connect)
@@ -486,11 +522,28 @@ class MainActionsMixin:
         quick_wrap.setMinimumWidth(244)
         quick_wrap.setMaximumWidth(348)
         quick_holder = QWidget()
-        qhl = QVBoxLayout(quick_holder)
+        quick_holder.setObjectName("quickConnectHolder")
+        qhl = QHBoxLayout(quick_holder)
         qhl.setContentsMargins(6, 0, 6, 0)
-        qhl.addStretch(1)
+        qhl.setSpacing(7)
+        self._quick_label = QLabel("Connect:")
+        self._quick_label.setObjectName("quickConnectLabel")
+        self._quick_label.setVisible(False)
+        qhl.addWidget(self._quick_label)
         qhl.addWidget(quick_wrap)
-        qhl.addStretch(1)
+        self._quick_protocol = QComboBox()
+        self._quick_protocol.setObjectName("quickProtocol")
+        self._quick_protocol.addItem("Auto", "auto")
+        self._quick_protocol.addItem("SSH", "ssh")
+        self._quick_protocol.addItem("RDP", "rdp")
+        self._quick_protocol.setAccessibleName("Quick connect protocol")
+        self._quick_protocol.setToolTip(
+            "Choose Auto, SSH, or RDP for the next quick connection"
+        )
+        self._quick_protocol.setMinimumWidth(78)
+        self._quick_protocol.setFixedHeight(30)
+        self._quick_protocol.setVisible(False)
+        qhl.addWidget(self._quick_protocol)
         self._quick_holder = quick_holder
         self._quick_holder_action = bar.addWidget(quick_holder)
 
@@ -529,6 +582,47 @@ class MainActionsMixin:
     # ------------------------------------------------------------------
     # Responsive chrome
     # ------------------------------------------------------------------
+    def _apply_classic_toolbar(self) -> None:
+        """Reduce the mRemoteNG toolbar to its compact Connect command row."""
+        bar = getattr(self, "_toolbar", None)
+        if bar is None:
+            return
+        self._responsive_tier = None
+        for widget in (bar, self._quick_wrap):
+            if widget.property("classic") is not True:
+                widget.setProperty("classic", True)
+                style = widget.style()
+                style.unpolish(widget)
+                style.polish(widget)
+                widget.update()
+        bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        for action in (
+            getattr(self, "_brand_action", None),
+            getattr(self, "_brand_divider_action", None),
+            getattr(self, "_end_divider_action", None),
+        ):
+            if action is not None:
+                action.setVisible(False)
+        for action in bar.actions():
+            if action.isSeparator():
+                action.setVisible(False)
+        for action, _icon_name in getattr(self, "_themed_actions", []):
+            action.setVisible(False)
+        holder = getattr(self, "_quick_holder_action", None)
+        if holder is not None:
+            holder.setVisible(True)
+        self._quick_label.setVisible(True)
+        self._quick_protocol.setVisible(True)
+        self._quick_icon.setVisible(False)
+        self.quick.setMinimumWidth(140)
+        self.quick.setMaximumWidth(248)
+        self._quick_wrap.setFixedHeight(30)
+        self._quick_wrap.setMinimumWidth(244)
+        self._quick_wrap.setMaximumWidth(420)
+        self._quick_protocol.setFixedHeight(28)
+        self._quick_holder.setMinimumWidth(440)
+        self._quick_holder.setMaximumWidth(560)
+
     def _apply_responsive_chrome(self, width: int) -> None:
         """Adapt the command bar to the window width (mobile-first rules).
 
@@ -546,6 +640,26 @@ class MainActionsMixin:
         bar = getattr(self, "_toolbar", None)
         if bar is None:
             return
+        if theme.current_theme() == "mremoteng":
+            self._apply_classic_toolbar()
+            return
+        for widget in (bar, self._quick_wrap):
+            if widget.property("classic") is not False:
+                widget.setProperty("classic", False)
+                style = widget.style()
+                style.unpolish(widget)
+                style.polish(widget)
+                widget.update()
+        self._quick_label.setVisible(False)
+        self._quick_protocol.setVisible(False)
+        self._quick_icon.setVisible(True)
+        self._quick_holder.setMinimumWidth(0)
+        self._quick_holder.setMaximumWidth(16777215)
+        self._quick_wrap.setFixedHeight(34)
+        self._quick_protocol.setFixedHeight(30)
+        for action in bar.actions():
+            if action.isSeparator():
+                action.setVisible(True)
         if width < 900:
             tier = 0
         elif width < 1040:

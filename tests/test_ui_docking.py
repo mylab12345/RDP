@@ -1,8 +1,8 @@
 """Theme support, edge zones and mouse-driven layout moves.
 
-Covers the current dark mRemoteNG-inspired default and docking interactions:
+Covers the current light mRemoteNG-style default and docking interactions:
 
-* the compact charcoal palette (with Studio Dark and MobaXterm themes selectable), and
+* the light-gray Windows-blue palette (with Studio Dark and MobaXterm themes selectable), and
 * dragging the Sessions panel / session tab strip to another window edge,
   including the pure-logic hit testing behind the drop indicator.
 """
@@ -53,12 +53,12 @@ def win(ctx, qtapp):  # noqa: ARG001
 # mRemoteNG default + alternate theme palettes
 # ----------------------------------------------------------------------
 def test_mremoteng_is_the_default_theme(qtapp) -> None:  # noqa: ARG001
-    """Fresh profiles get dark classic chrome; other palettes stay selectable."""
+    """Fresh profiles get light mRemoteNG chrome; other palettes stay selectable."""
     from rdpstudio.core.settings import DARK_THEMES, THEME_IDS, Settings
     from rdpstudio.ui import theme
 
     assert "mremoteng" in THEME_IDS and "studio_dark" in THEME_IDS
-    assert "studio_dark" in DARK_THEMES and "mremoteng" in DARK_THEMES
+    assert "studio_dark" in DARK_THEMES and "mremoteng" not in DARK_THEMES
     assert Settings().theme == "mremoteng"
     assert Settings.from_dict({"theme": "bogus"}).theme == "mremoteng"
     theme.apply_theme(qtapp, "mremoteng", animations=False)
@@ -66,8 +66,8 @@ def test_mremoteng_is_the_default_theme(qtapp) -> None:  # noqa: ARG001
 
     classic = theme.PALETTE["mremoteng"]
     assert len(classic) == 30  # same key set as every other palette (QSS format)
-    assert classic["bg"] == "#191b1f"
-    assert classic["accent"] == "#0072c6"
+    assert classic["bg"] == "#eeeeef"
+    assert classic["accent"] == "#0878c9"
     qss = qtapp.styleSheet()
     assert "mRemoteNG-inspired desktop chrome" in qss
     assert "QTreeView#sessionTree" in qss
@@ -103,7 +103,7 @@ def test_mremoteng_sidebar_uses_a_classic_connections_pane(home, qtapp) -> None:
     assert sidebar._side_title.text() == "Connections"
 
     sidebar.set_side("right")
-    assert sidebar._classic_collapse_btn.text() == "»"
+    assert sidebar._classic_collapse_btn.text() == "×"
     theme.apply_theme(qtapp, "studio_dark", animations=False)
     sidebar.refresh_theme()
     assert not sidebar._classic_mode
@@ -232,21 +232,21 @@ def test_zone_at_ignores_zones_a_surface_cannot_use() -> None:
 # ----------------------------------------------------------------------
 def test_sidebar_starts_left_and_flips(win, qtapp) -> None:  # noqa: ARG001
     assert win.sidebar_side() == "left"
-    assert win.main_splitter.indexOf(win.sidebar) == 0
+    assert win.main_splitter.indexOf(win.sidebar_dock) == 0
     assert win.sidebar.property("side") == "left"
 
     win.flip_sidebar_side()
     qtapp.processEvents()
     assert win.sidebar_side() == "right"
     # The panel moved to the trailing splitter slot — never duplicated.
-    assert win.main_splitter.indexOf(win.sidebar) == 1
+    assert win.main_splitter.indexOf(win.sidebar_dock) == 1
     assert win.main_splitter.count() == 2
     assert win.sidebar.property("side") == "right"
 
     win.flip_sidebar_side()
     qtapp.processEvents()
     assert win.sidebar_side() == "left"
-    assert win.main_splitter.indexOf(win.sidebar) == 0
+    assert win.main_splitter.indexOf(win.sidebar_dock) == 0
 
 
 def test_move_sidebar_keeps_width_and_collapse_state(win, qtapp) -> None:  # noqa: ARG001
@@ -282,7 +282,7 @@ def test_move_sidebar_keeps_width_and_collapse_state(win, qtapp) -> None:  # noq
 
 def test_move_sidebar_is_idempotent(win, qtapp) -> None:  # noqa: ARG001
     win.move_sidebar("left")  # already left
-    assert win.main_splitter.indexOf(win.sidebar) == 0
+    assert win.main_splitter.indexOf(win.sidebar_dock) == 0
     assert win.main_splitter.count() == 2
     win.move_sidebar("bogus-side")  # anything not "right…" means left
     assert win.sidebar_side() == "left"
@@ -309,7 +309,7 @@ def test_sidebar_grip_drag_to_left_edge(win, qtapp) -> None:  # noqa: ARG001
     QTest.mouseRelease(grip, Qt.MouseButton.LeftButton, pos=target)
     qtapp.processEvents()
     assert win.sidebar_side() == "left"
-    assert win.main_splitter.indexOf(win.sidebar) == 0
+    assert win.main_splitter.indexOf(win.sidebar_dock) == 0
     assert not win._sidebar_drag.overlay.isVisible()
 
 
@@ -562,7 +562,7 @@ def test_layout_is_remembered_across_restarts(ctx, qtapp) -> None:  # noqa: ARG0
     second = MainWindow(ctx)
     try:
         assert second.sidebar_side() == "right"
-        assert second.main_splitter.indexOf(second.sidebar) == 1
+        assert second.main_splitter.indexOf(second.sidebar_dock) == 1
         assert second.tabs_position() == "left"
         assert second.tabs.tabPosition().name == "West"
     finally:

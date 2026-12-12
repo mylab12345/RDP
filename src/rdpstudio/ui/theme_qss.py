@@ -1844,6 +1844,26 @@ QToolBar#moxaToolbar QToolButton#tbPrimary {{
 QToolBar#moxaToolbar QToolButton#tbPrimary:hover {{ background: {accent_hover}; }}
 QToolBar#moxaToolbar QToolButton#tbPrimary:pressed {{ background: {accent_active}; }}
 QToolBar#moxaToolbar QToolButton#tbIcon {{ padding: 4px; min-width: 20px; }}
+QToolBar#moxaToolbar[classic="true"] {{
+    background: {panel}; border-bottom: 1px solid {border_strong};
+    padding: 1px 6px; spacing: 3px; min-height: 28px;
+}}
+QToolBar#moxaToolbar[classic="true"] QToolButton {{
+    min-height: 20px; padding: 2px 6px; font-size: 11px;
+}}
+QWidget#quickConnectHolder {{ background: transparent; border: none; }}
+QLabel#quickConnectLabel {{ color: {fg}; font-size: 12px; padding: 0px 2px; }}
+QComboBox#quickProtocol {{
+    min-height: 20px; padding: 2px 22px 2px 6px; border-radius: 0px;
+}}
+QWidget#quickConnect[classic="true"] {{
+    background: {bg2}; border: 1px solid {border_strong}; border-radius: 0px;
+}}
+QWidget#quickConnect[classic="true"] QPushButton {{
+    background: {good}; border: 1px solid {good}; border-radius: 0px;
+    color: #ffffff; padding: 2px 8px; margin: 1px; font-weight: 600;
+}}
+QWidget#quickConnect[classic="true"] QPushButton:hover {{ background: {accent}; border-color: {accent_active}; }}
 QToolBar::separator {{ background: {border}; width: 1px; margin: 5px 4px; }}
 QToolButton {{
     background: transparent; border: 1px solid transparent; border-radius: 2px;
@@ -1886,9 +1906,15 @@ QLineEdit#search, QLineEdit#sideQuick {{
 QComboBox QAbstractItemView {{ border-radius: 0px; padding: 0px; }}
 QComboBox QAbstractItemView::item {{ border-radius: 0px; padding: 4px 8px; }}
 
+QWidget#sidebarDock {{ background: {panel}; border-right: 1px solid {border_strong}; }}
+QWidget#sidebarDock[side="right"] {{ border-left: 1px solid {border_strong}; border-right: none; }}
+QWidget#sidebarDock[classic="true"] {{ background: {panel}; }}
 QWidget#sidebar {{ background: {panel}; border-right: 1px solid {border_strong}; }}
 QWidget#sidebar[side="right"] {{ border-left: 1px solid {border_strong}; border-right: none; }}
+QWidget#sidebar[classic="true"] {{ border: none; }}
 QWidget#sidebarPanel {{ background: {panel}; }}
+QSplitter#sidebarStack::handle:vertical {{ height: 4px; background: {border}; }}
+QSplitter#sidebarStack::handle:vertical:hover {{ background: {accent}; }}
 QWidget#configPanel {{ background: {panel}; border-left: 1px solid {border_strong}; }}
 QLabel#configEyebrow {{ font-size: 9px; }}
 QLabel#configTitle {{ font-size: 12px; }}
@@ -1897,7 +1923,43 @@ QLineEdit#configValue {{ border-radius: 2px; padding: 3px 5px; min-height: 18px;
 QPushButton#configConnect, QPushButton#configEdit {{
     border-radius: 2px; padding: 3px 7px; min-height: 22px; font-size: 10px;
 }}
+QWidget#configPanel[classic="true"] {{
+    background: {panel}; border-top: 1px solid {border_strong}; border-left: none;
+}}
+QWidget#configPanel[classic="true"] QWidget#configHeader {{
+    background: {panel}; border-bottom: 1px solid {border};
+}}
+QWidget#configPanel[classic="true"] QLabel#configEyebrow {{
+    color: {fg}; font-size: 12px; font-weight: 600;
+}}
+QWidget#configPanel[classic="true"] QLabel#configFieldLabel {{ font-size: 10px; }}
+QWidget#configPanel[classic="true"] QLineEdit#configValue {{
+    background: {bg2}; border: 1px solid {border}; border-radius: 0px;
+    min-height: 17px; padding: 1px 4px;
+}}
+QWidget#configPanel[classic="true"] QPushButton#configConnect,
+QWidget#configPanel[classic="true"] QPushButton#configEdit {{
+    border-radius: 0px; min-height: 19px; padding: 2px 6px; font-size: 10px;
+}}
+QWidget#configPanel[classic="true"] QLabel#configHint {{
+    background: {bg2}; border-top: 1px solid {border}; font-size: 10px;
+}}
 QWidget#sideHeader {{ background: {panel}; border-bottom: 1px solid {border}; }}
+QWidget#sideHeader[classic="true"] {{
+    background: {accent}; border-bottom: 1px solid {accent_active}; min-height: 23px;
+}}
+QWidget#sideHeader[classic="true"] QLabel#sideTitle {{ color: #ffffff; font-size: 12px; font-weight: 600; }}
+QWidget#sideHeader[classic="true"] QPushButton#classicCollapse,
+QWidget#sideHeader[classic="true"] QPushButton#dockGrip,
+QWidget#sideHeader[classic="true"] QPushButton#classicTools {{
+    color: #ffffff; background: transparent; border: 1px solid transparent;
+}}
+QWidget#sideHeader[classic="true"] QPushButton#classicCollapse:hover,
+QWidget#sideHeader[classic="true"] QPushButton#dockGrip:hover,
+QWidget#sideHeader[classic="true"] QPushButton#classicTools:hover {{
+    background: {accent_hover}; border-color: {accent_active};
+}}
+QWidget#sideActions {{ background: {panel}; border-bottom: 1px solid {border}; min-height: 25px; }}
 QLabel#sideTitle {{ font-size: 12px; font-weight: 600; color: {fg}; }}
 QLabel#sideCount {{ background: {bg3}; border: 1px solid {border}; border-radius: 2px; color: {fg_dim}; padding: 1px 5px; }}
 QPushButton#sideNew {{ background: {sel}; border: 1px solid {border}; border-radius: 2px; }}
@@ -1931,7 +1993,11 @@ QSplitter::handle:horizontal {{ width: 5px; background: {border}; }}
 QSplitter::handle:horizontal:hover {{ background: {accent}; }}
 
 QTabWidget#sessionTabs::pane {{ background: {bg2}; border: 1px solid {border}; top: -1px; }}
+QTabWidget#sessionTabs[classic="true"]::pane {{
+    background: {bg2}; border: 1px solid {border}; top: -1px;
+}}
 QTabBar::tab {{
+
     background: {bg3}; border: 1px solid {border}; border-bottom: 1px solid {border};
     border-radius: 0px; color: {fg_dim}; padding: 5px 12px; margin: 0px 1px 0px 0px;
     min-height: 19px; font-size: 11px; font-weight: 400;
@@ -1941,9 +2007,14 @@ QTabBar::tab:selected {{
     border-bottom-color: {bg2}; color: {fg}; font-weight: 600;
 }}
 QTabBar::tab:hover:!selected {{ background: {sel_hover}; color: {fg}; border-color: {border_strong}; }}
-QTabBar::close-button {{ image: none; }}
+QTabBar::close-button {{
+    background: transparent; border: 1px solid transparent;
+    width: 14px; height: 14px; margin-left: 4px;
+}}
+QTabBar::close-button:hover {{ background: {sel_hover}; border-color: {border}; }}
 QWidget#tabCornerBar {{ background: {panel}; border-bottom: 1px solid {border}; }}
 QWidget#workArea {{ background: {bg2}; border-radius: 0px; }}
+QWidget#blankWorkspace {{ background: {bg}; }}
 QWidget#sessionHeader {{ background: {panel}; border-bottom: 1px solid {border}; }}
 QLabel#protoChip {{
     background: {bg3}; border: 1px solid {border}; border-radius: 2px;
@@ -1965,6 +2036,28 @@ QPushButton#sessionActionPrimary {{
 QPushButton#sessionActionPrimary:hover {{ background: {accent_hover}; }}
 QPushButton#sessionClose:hover {{ color: {bad}; }}
 QWidget#terminalContainer, QWidget#terminalContent {{ background: {term_bg}; }}
+QDockWidget#notificationsDock {{
+    background: {bg2}; border: 1px solid {border_strong};
+}}
+QDockWidget#notificationsDock::title {{
+    background: {panel}; text-align: left; padding: 2px 5px;
+}}
+QWidget#notificationTitleBar {{
+    background: {panel}; border-bottom: 1px solid {border}; min-height: 22px;
+}}
+QLabel#notificationTitle {{ color: {fg_dim}; font-size: 10px; }}
+QToolButton#notificationPin, QToolButton#notificationClose {{
+    background: transparent; border: 1px solid transparent; border-radius: 0px;
+    color: {fg_dim}; padding: 0px; min-width: 20px; min-height: 18px;
+}}
+QToolButton#notificationPin:hover, QToolButton#notificationClose:hover {{
+    background: {sel_hover}; border-color: {border}; color: {fg};
+}}
+QListWidget#notificationList {{
+    background: {bg2}; border: none; border-radius: 0px; padding: 0px;
+}}
+QListWidget#notificationList::item {{ padding: 3px 6px; min-height: 19px; }}
+QListWidget#notificationList::item:selected {{ background: {sel}; color: {accent_text}; }}
 
 QStatusBar {{
     background: {panel}; border-top: 1px solid {border}; min-height: 22px;
