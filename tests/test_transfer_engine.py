@@ -239,3 +239,285 @@ def test_slots_reject_empty_names_without_history(engine, monkeypatch):
     engine.upload("op-e2", "/tmp", "")
     assert seen == [("op-e", False, "nothing selected"), ("op-e2", False, "nothing selected")]
     assert logged == [] and engine._jobs == {}
+
+
+def test_editor_read_rejects_oversized_file_without_emitting_partial_content():
+    engine = SftpEngine(transport_provider=lambda: object())
+
+    class _Remote:
+        opened = False
+
+        def stat(self, _path):
+            return SimpleNamespace(st_size=sftp_mod.MAX_EDITABLE_FILE_BYTES + 1)
+
+        def open(self, *_args):
+            self.opened = True
+            raise AssertionError("oversized files must be rejected before reading")
+
+    remote = _Remote()
+    engine._sftp = remote
+    failures: list[str] = []
+    reads: list[tuple[str, bytes]] = []
+    engine.failed.connect(failures.append)
+    engine.fileRead.connect(lambda path, data: reads.append((path, data)))
+
+    engine.read_file_content("/remote/large.txt")
+
+    assert not remote.opened
+    assert reads == []
+    assert failures and "editor limit" in failures[0]
+
+
+def test_editor_read_rejects_truncated_file_without_emitting_content():
+    import io
+
+    engine = SftpEngine(transport_provider=lambda: object())
+
+    class _Remote:
+        def stat(self, _path):
+            return SimpleNamespace(st_size=5)
+
+        def open(self, _path, _mode):
+            return io.BytesIO(b"part")
+
+    engine._sftp = _Remote()
+    failures: list[str] = []
+    reads: list[tuple[str, bytes]] = []
+    engine.failed.connect(failures.append)
+    engine.fileRead.connect(lambda path, data: reads.append((path, data)))
+
+    engine.read_file_content("/remote/changing.txt")
+
+    assert reads == []
+    assert failures and "changed or was truncated" in failures[0]
+
+
+def test_editor_read_rejects_file_that_grows_after_stat(monkeypatch):
+    import io
+
+    monkeypatch.setattr(sftp_mod, "MAX_EDITABLE_FILE_BYTES", 4)
+    engine = SftpEngine(transport_provider=lambda: object())
+
+    class _Remote:
+        def stat(self, _path):
+            return SimpleNamespace(st_size=2)
+
+        def open(self, _path, _mode):
+            return io.BytesIO(b"12345")
+
+    engine._sftp = _Remote()
+    failures: list[str] = []
+    reads: list[tuple[str, bytes]] = []
+    engine.failed.connect(failures.append)
+    engine.fileRead.connect(lambda path, data: reads.append((path, data)))
+
+    engine.read_file_content("/remote/growing.txt")
+
+    assert reads == []
+    assert failures and "editor limit" in failures[0]
+
+
+def test_editor_read_accepts_complete_file_when_server_size_is_unknown():
+    import io
+
+    engine = SftpEngine(transport_provider=lambda: object())
+
+    class _Remote:
+        def stat(self, _path):
+            return SimpleNamespace()
+
+        def open(self, _path, _mode):
+            return io.BytesIO(b"complete")
+
+    engine._sftp = _Remote()
+    failures: list[str] = []
+    reads: list[tuple[str, bytes]] = []
+    engine.failed.connect(failures.append)
+    engine.fileRead.connect(lambda path, data: reads.append((path, data)))
+
+    engine.read_file_content("/remote/unknown-size.txt")
+
+    assert reads == [("/remote/unknown-size.txt", b"complete")]
+    assert failures == []
+
+
+class _RemoteWriteFile:
+    def __init__(self, server, path: str):
+        self.server = server
+        self.path = path
+        self.buffer = bytearray()
+
+    def __enter__(self):
+        self.server.files[self.path] = b""
+        self.server.modes[self.path] = 0o600
+        return self
+
+    def write(self, data: bytes) -> None:
+        if self.server.fail_write:
+            self.buffer.extend(data[:2])
+            self.server.files[self.path] = bytes(self.buffer)
+            raise PermissionError("read-only")
+        self.buffer.extend(data)
+
+    def __exit__(self, exc_type, _exc, _tb):
+        self.server.files[self.path] = bytes(self.buffer)
+        return False
+
+
+class _RemoteWriteServer:
+    def __init__(self):
+        self.files = {"/remote/config.txt": b"original"}
+        self.modes = {"/remote/config.txt": 0o640}
+        self.opened: list[tuple[str, str]] = []
+        self.rename_calls: list[tuple[str, str]] = []
+        self.fail_write = False
+        self.fail_rename = False
+
+    def lstat(self, path: str):
+        if path not in self.files:
+            raise FileNotFoundError(path)
+        return SimpleNamespace(st_mode=statmod.S_IFREG | self.modes[path])
+
+    def open(self, path: str, mode: str):
+        self.opened.append((path, mode))
+        if mode != "xb":
+            raise AssertionError("editor writes must use an exclusive staging file")
+        return _RemoteWriteFile(self, path)
+
+    def chmod(self, path: str, mode: int) -> None:
+        self.modes[path] = mode
+
+    def posix_rename(self, source: str, destination: str) -> None:
+        self.rename_calls.append((source, destination))
+        if self.fail_rename:
+            raise PermissionError("rename denied")
+        self.files[destination] = self.files.pop(source)
+        self.modes[destination] = self.modes.pop(source)
+
+    def remove(self, path: str) -> None:
+        self.files.pop(path, None)
+        self.modes.pop(path, None)
+
+
+def test_editor_write_result_is_correlated_and_atomically_replaces_file():
+    engine = SftpEngine(transport_provider=lambda: object())
+    written: list[tuple[str, str, bool, str]] = []
+    legacy_results: list[tuple[str, bool, str]] = []
+    engine.fileWriteAcknowledged.connect(lambda *args: written.append(args))
+    engine.fileWritten.connect(lambda *args: legacy_results.append(args))
+    remote = _RemoteWriteServer()
+    engine._sftp = remote
+
+    engine.write_file_content("/remote/config.txt", b"updated", "save-123")
+
+    assert written == [("/remote/config.txt", "save-123", True, "File saved successfully")]
+    assert legacy_results == [("/remote/config.txt", True, "File saved successfully")]
+    assert remote.files == {"/remote/config.txt": b"updated"}
+    assert remote.modes["/remote/config.txt"] == 0o640
+    assert len(remote.rename_calls) == 1
+    assert remote.rename_calls[0][1] == "/remote/config.txt"
+    assert remote.opened[0][1] == "xb"
+
+
+def test_editor_write_failure_preserves_original_and_correlates_request_id():
+    engine = SftpEngine(transport_provider=lambda: object())
+    written: list[tuple[str, str, bool, str]] = []
+    engine.fileWriteAcknowledged.connect(lambda *args: written.append(args))
+    remote = _RemoteWriteServer()
+    remote.fail_write = True
+    engine._sftp = remote
+
+    engine.write_file_content("/remote/config.txt", b"updated", "save-fail")
+
+    assert written == [("/remote/config.txt", "save-fail", False, "read-only")]
+    assert remote.files == {"/remote/config.txt": b"original"}
+    assert remote.modes == {"/remote/config.txt": 0o640}
+    assert remote.rename_calls == []
+
+
+def test_editor_atomic_rename_failure_preserves_original_and_cleans_temp():
+    engine = SftpEngine(transport_provider=lambda: object())
+    written: list[tuple[str, str, bool, str]] = []
+    engine.fileWriteAcknowledged.connect(lambda *args: written.append(args))
+    remote = _RemoteWriteServer()
+    remote.fail_rename = True
+    engine._sftp = remote
+
+    engine.write_file_content("/remote/config.txt", b"updated", "save-rename-fail")
+
+    assert written and written[0][:3] == ("/remote/config.txt", "save-rename-fail", False)
+    assert "atomic remote replace failed" in written[0][3]
+    assert remote.files == {"/remote/config.txt": b"original"}
+    assert remote.modes == {"/remote/config.txt": 0o640}
+    assert len(remote.rename_calls) == 1
+
+
+def test_editor_write_refuses_missing_remote_target_instead_of_recreating():
+    engine = SftpEngine(transport_provider=lambda: object())
+    written: list[tuple[str, str, bool, str]] = []
+    engine.fileWriteAcknowledged.connect(lambda *args: written.append(args))
+    remote = _RemoteWriteServer()
+    remote.files.clear()
+    remote.modes.clear()
+    engine._sftp = remote
+
+    engine.write_file_content("/remote/config.txt", b"updated", "save-missing")
+
+    assert written and written[0][:3] == ("/remote/config.txt", "save-missing", False)
+    assert "no longer exists" in written[0][3]
+    assert remote.opened == []
+    assert remote.files == {}
+
+
+def test_editor_write_refuses_server_without_atomic_replace_support():
+    class _NoAtomicRenameServer(_RemoteWriteServer):
+        posix_rename = None
+
+    engine = SftpEngine(transport_provider=lambda: object())
+    written: list[tuple[str, str, bool, str]] = []
+    engine.fileWriteAcknowledged.connect(lambda *args: written.append(args))
+    remote = _NoAtomicRenameServer()
+    engine._sftp = remote
+
+    engine.write_file_content("/remote/config.txt", b"updated", "save-no-atomic")
+
+    assert written and written[0][:3] == ("/remote/config.txt", "save-no-atomic", False)
+    assert "lacks atomic replace support" in written[0][3]
+    assert remote.files == {"/remote/config.txt": b"original"}
+    assert remote.modes == {"/remote/config.txt": 0o640}
+    assert len(remote.opened) == 1 and remote.opened[0][1] == "xb"
+
+
+def test_editor_write_refuses_symlink_targets():
+    class _SymlinkServer(_RemoteWriteServer):
+        def lstat(self, path: str):
+            return SimpleNamespace(st_mode=statmod.S_IFLNK | 0o777)
+
+    engine = SftpEngine(transport_provider=lambda: object())
+    written: list[tuple[str, str, bool, str]] = []
+    engine.fileWriteAcknowledged.connect(lambda *args: written.append(args))
+    remote = _SymlinkServer()
+    engine._sftp = remote
+
+    engine.write_file_content("/remote/config.txt", b"updated", "save-symlink")
+
+    assert written and written[0][:3] == ("/remote/config.txt", "save-symlink", False)
+    assert "regular remote files" in written[0][3]
+    assert remote.files == {"/remote/config.txt": b"original"}
+    assert remote.opened == []
+
+
+def test_editor_write_respects_read_only_mode_bits():
+    engine = SftpEngine(transport_provider=lambda: object())
+    written: list[tuple[str, str, bool, str]] = []
+    engine.fileWriteAcknowledged.connect(lambda *args: written.append(args))
+    remote = _RemoteWriteServer()
+    remote.modes["/remote/config.txt"] = 0o444
+    engine._sftp = remote
+
+    engine.write_file_content("/remote/config.txt", b"updated", "save-read-only")
+
+    assert written and written[0][:3] == ("/remote/config.txt", "save-read-only", False)
+    assert "no write permission bits" in written[0][3]
+    assert remote.files == {"/remote/config.txt": b"original"}
+    assert remote.opened == []

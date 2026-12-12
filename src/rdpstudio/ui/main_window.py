@@ -630,7 +630,7 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         self._last_connected_info: dict[int, dict] = {}
         # Open (non-modal) tool dialogs keyed by controller id — reuse instead
         # of stacking a new window on every click.
-        self._tool_dialogs: dict[int, QWidget] = {}
+        self._tool_dialogs: dict[tuple[int, str], QWidget] = {}
 
         self._build_menu()
         self._build_toolbar()
@@ -1474,7 +1474,7 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         if controller.state() != SessionState.CONNECTED:
             toast(self, "Connect the session first, then open monitoring.", "warn")
             return
-        key = id(controller)
+        key = (id(controller), "monitor")
         dialog = self._tool_dialogs.get(key)
         if isinstance(dialog, RemoteMonitorDialog):
             dialog.show()
@@ -1482,8 +1482,7 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
             return
         dialog = RemoteMonitorDialog(controller, self)
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        dialog.destroyed.connect(lambda _=None, k=key: self._tool_dialogs.pop(k, None))
-        self._tool_dialogs[key] = dialog
+        self._register_tool_dialog(controller, "monitor", dialog)
         dialog.show()
 
     def _tab_context_menu(self, pos: QPoint) -> None:
@@ -1846,23 +1845,15 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
             controller = widget.controller
             cid = id(controller)
 
-            # Close any tool dialogs tied to this controller (SFTP, tunnels, etc.)
+            # Close every tool dialog associated with this session controller.
             try:
-                dlg = self._tool_dialogs.pop(cid, None)
-                if dlg is not None:
-                    try:
-                        dlg.close()
-                        dlg.deleteLater()
-                    except Exception:
-                        log.debug("failed to close tool dialog", exc_info=True)
-                # Defensive sweep: dialogs that store controller via attribute
-                for other_cid, other_dlg in list(self._tool_dialogs.items()):
+                for key, other_dlg in list(self._tool_dialogs.items()):
                     try:
                         d_ctrl = getattr(other_dlg, "controller", None) or getattr(other_dlg, "_controller", None)
-                        if d_ctrl is controller or id(d_ctrl) == cid:
+                        if key[0] == cid or d_ctrl is controller or id(d_ctrl) == cid:
+                            self._tool_dialogs.pop(key, None)
                             other_dlg.close()
                             other_dlg.deleteLater()
-                            self._tool_dialogs.pop(other_cid, None)
                     except Exception:
                         continue
             except Exception:
@@ -2173,10 +2164,22 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
             return
         self.open_tunnels_for_controller(controller)
 
-    def _reuse_tool_dialog(self, controller):
-        """Bring an already-open non-modal tool dialog back to front; else None."""
-        cid = id(controller)
-        dlg = self._tool_dialogs.get(cid)
+    def _forget_tool_dialog(self, key: tuple[int, str], dialog: QWidget) -> None:
+        """Remove a cached tool only if it is still the registered instance."""
+        if self._tool_dialogs.get(key) is dialog:
+            self._tool_dialogs.pop(key, None)
+
+    def _register_tool_dialog(self, controller, kind: str, dialog: QWidget) -> None:
+        key = (id(controller), kind)
+        self._tool_dialogs[key] = dialog
+        finished = getattr(dialog, "finished", None)
+        if finished is not None:
+            finished.connect(lambda _result, k=key, d=dialog: self._forget_tool_dialog(k, d))
+        dialog.destroyed.connect(lambda _=None, k=key, d=dialog: self._forget_tool_dialog(k, d))
+
+    def _reuse_tool_dialog(self, controller, kind: str):
+        """Bring this controller's dialog of ``kind`` back to front; else None."""
+        dlg = self._tool_dialogs.get((id(controller), kind))
         if dlg is None:
             return None
         dlg.show()
@@ -2187,23 +2190,21 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
     def open_tunnels_for_controller(self, controller) -> None:
         from .tunnels_dialog import TunnelsDialog
 
-        if self._reuse_tool_dialog(controller):
+        if self._reuse_tool_dialog(controller, "tunnels"):
             return
         dlg = TunnelsDialog(self.ctx, controller, self)
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        dlg.finished.connect(lambda _r, c=controller: self._tool_dialogs.pop(id(c), None))
-        self._tool_dialogs[id(controller)] = dlg
+        self._register_tool_dialog(controller, "tunnels", dlg)
         dlg.show()
 
     def open_sftp_for_controller(self, controller) -> None:
         from .sftp_dialog import SftpDialog
 
-        if self._reuse_tool_dialog(controller):
+        if self._reuse_tool_dialog(controller, "sftp"):
             return
         dlg = SftpDialog(self.ctx, controller, self)
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        dlg.finished.connect(lambda _r, c=controller: self._tool_dialogs.pop(id(c), None))
-        self._tool_dialogs[id(controller)] = dlg
+        self._register_tool_dialog(controller, "sftp", dlg)
         dlg.show()
 
     def open_rdp_server_manager(self) -> None:
