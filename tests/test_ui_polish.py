@@ -215,22 +215,26 @@ def test_motion_helpers_respect_settings(qtapp) -> None:  # noqa: ARG001
 
 
 # ----------------------------------------------------------------------
-# Studio look — new default theme, coordinated toolbar glyphs, sidebar rail
+# mRemoteNG default — coordinated toolbar glyphs and classic pane navigation
 # ----------------------------------------------------------------------
-def test_studio_dark_is_default_theme() -> None:
+def test_mremoteng_is_default_theme() -> None:
     from rdpstudio.core.settings import DARK_THEMES, THEME_IDS, Settings
     from rdpstudio.ui import theme
 
-    assert "studio_dark" in THEME_IDS and "mobaxterm" in THEME_IDS
+    assert "mremoteng" in THEME_IDS and "studio_dark" in THEME_IDS and "mobaxterm" in THEME_IDS
     assert DARK_THEMES == {
         "studio_dark", "mobaxterm_dark", "midnight", "dracula", "ocean", "contrast",
     }
-    assert Settings().theme == "studio_dark"
-    assert Settings.from_dict({"theme": "bogus"}).theme == "studio_dark"
+    assert Settings().theme == "mremoteng"
+    assert Settings.from_dict({"theme": "bogus"}).theme == "mremoteng"
+    classic = theme.PALETTE["mremoteng"]
+    assert classic["bg"].lower() == "#f0f0f0"
+    assert classic["accent"].lower() == "#0072c6"
+    assert len(classic) == 30
+    # Previous palette choices stay selectable and unchanged.
     studio = theme.PALETTE["studio_dark"]
     assert studio["bg"].lower() == "#0d141b"
     assert studio["accent"].lower() == "#4dd6bd"
-    # Existing MobaXterm palettes stay selectable and unchanged.
     dark = theme.PALETTE["mobaxterm_dark"]
     assert dark["bg"].lower() == "#1c1c1f"
     assert dark["accent"].lower() == "#1670c6"
@@ -438,7 +442,7 @@ def test_midnight_theme_registered_and_distinct(qtapp) -> None:  # noqa: ARG001
     from rdpstudio.ui import theme
 
     assert "midnight" in THEME_IDS and "midnight" in DARK_THEMES
-    assert Settings().theme == "studio_dark"  # refreshed Studio default
+    assert Settings().theme == "mremoteng"  # classic connection-manager default
     assert len(theme.PALETTE["midnight"]) == 30  # full key set, no fallback gaps
     theme.apply_theme(qtapp, "midnight", animations=False)
     assert qtapp.styleSheet()
@@ -469,13 +473,21 @@ def test_focus_rings_use_visible_outline(qtapp) -> None:
         assert sel in qss, sel
 
 
-def test_state_chips_and_badges_are_pills(qtapp) -> None:  # noqa: ARG001
+def test_state_chips_follow_the_selected_visual_style(qtapp) -> None:
+    from rdpstudio.ui import theme
     from rdpstudio.ui.widgets import PillBadge, StateChip
 
+    theme.apply_theme(qtapp, "studio_dark", animations=False)
     chip = StateChip("connected", "good")
-    assert "border-radius: 999px" in chip.styleSheet()
+    assert "border-radius: 9px" in chip.styleSheet()
     pill = PillBadge("5", "accent")
-    assert "border-radius: 999px" in pill.styleSheet()
+    assert "border-radius: 8px" in pill.styleSheet()
+
+    theme.apply_theme(qtapp, "mremoteng", animations=False)
+    chip.refresh_theme()
+    pill.refresh_theme()
+    assert "border-radius: 2px" in chip.styleSheet()
+    assert "border-radius: 2px" in pill.styleSheet()
 
 
 def test_dashboard_has_hero_quick_connect(home, qtapp) -> None:  # noqa: ARG001

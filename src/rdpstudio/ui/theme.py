@@ -1,10 +1,10 @@
-"""Look & feel: Studio Dark and alternate application themes.
+"""Look & feel: mRemoteNG-inspired default and alternate application themes.
 
-The default chrome uses deep slate surfaces, a restrained mint accent, a
-compact command bar, and softly layered session surfaces. Established
+The default chrome is a compact light connection manager with a left
+Connections tree, flat toolbar, and document-style session tabs. Studio Dark,
 MobaXterm, Midnight, Dracula, Ocean, and high-contrast palettes remain
-available in View → Theme; every palette shares the same accessible widgets
-and geometry.
+available in View → Theme; every palette shares the same protocol-aware
+session widgets and interaction paths.
 
 No bundled fonts or extra resources — only system fonts and SVG icons.
 """
@@ -27,7 +27,7 @@ from .theme_palettes import (
     PROTOCOL_TINTS,
     TOOLBAR_ICON_TINTS,
 )
-from .theme_qss import _QSS, _QSS_COMPACT
+from .theme_qss import _MREMOTENG_QSS, _QSS, _QSS_COMPACT
 
 RESOURCES = Path(__file__).parent.parent / "resources"
 ICONS = RESOURCES / "icons"
@@ -196,7 +196,7 @@ def _glyph_icon(glyph: str) -> QIcon:
 # Theme currently applied to the app (see apply_theme). Widgets that build
 # colors at construction time use this so a live theme switch doesn't render
 # one frame of stale chrome.
-_current_theme = "studio_dark"
+_current_theme = "mremoteng"
 _density = "comfortable"  # comfortable | compact
 _accent_color = ""  # empty = selected palette accent
 MOTIONS_ENABLED = True  # global motion switch (Settings → UI → Animations)
@@ -691,6 +691,8 @@ def apply_theme(
     qss = _QSS.format(**fmt)
     if _density == "compact":
         qss += _QSS_COMPACT.format(**fmt)
+    if _current_theme == "mremoteng":
+        qss += _MREMOTENG_QSS.format(**fmt)
     try:
         import gc
         import sys

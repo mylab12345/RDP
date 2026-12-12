@@ -18,6 +18,7 @@ DEFAULT_SYSTEM_PROMPT = (
     "You are a concise Linux/Windows/networking terminal assistant. "
     "Provide safe, accurate shell commands and brief explanations."
 )
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
 
 class AIAssistantError(RuntimeError):

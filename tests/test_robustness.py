@@ -159,6 +159,7 @@ def test_nature_theme_ids_roundtrip():
     from rdpstudio.core.settings import THEME_IDS, Settings
 
     assert THEME_IDS == {
+        "mremoteng",
         "studio_dark",
         "mobaxterm",
         "mobaxterm_dark",
@@ -172,7 +173,7 @@ def test_nature_theme_ids_roundtrip():
     # Removed themes fall back to the default instead of breaking configs.
     for tid in ("dark", "light", "nord", "forest", "sunset", "aurora", "meadow",
                 "desert", "graphite", "neon"):
-        assert Settings.from_dict({"theme": tid}).theme == "studio_dark"
+        assert Settings.from_dict({"theme": tid}).theme == "mremoteng"
 
 
 def test_settings_coerce_enums_and_floats():
@@ -187,7 +188,7 @@ def test_settings_coerce_enums_and_floats():
             "geometry": "wide",
         }
     )
-    assert s.theme == "studio_dark"  # new default appearance
+    assert s.theme == "mremoteng"  # classic connection-manager default
     assert s.host_key_policy == "accept-new"
     assert s.rdp_client == "auto"
     assert s.cursor_style == "block"

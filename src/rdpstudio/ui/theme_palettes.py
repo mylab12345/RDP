@@ -17,6 +17,41 @@ from __future__ import annotations
 #                < bg2 (content surface) — borders separate the layers.
 # ----------------------------------------------------------------------
 PALETTE = {
+    # mRemoteNG-inspired classic desktop chrome: light gray shell, white
+    # connection/work surfaces, square Windows-style controls and a familiar
+    # blue selection. The SSH terminal and RDP desktop keep their own canvas.
+    "mremoteng": {
+        "bg": "#f0f0f0",
+        "bg2": "#ffffff",
+        "bg3": "#f5f5f5",
+        "panel": "#ededed",
+        "panel2": "#ffffff",
+        "panel3": "#dedede",
+        "border": "#d2d2d2",
+        "border_strong": "#a7a7a7",
+        "border_subtle": "#e4e4e4",
+        "fg": "#202020",
+        "fg_dim": "#3a3a3a",
+        "fg_muted": "#5e5e5e",
+        "accent": "#0072c6",
+        "accent_hover": "#006bb8",
+        "accent_active": "#005a9e",
+        "accent_text": "#ffffff",
+        "accent_subtle": "#d9edff",
+        "accent_gradient": "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #0072c6, stop:1 #0064aa)",
+        "good": "#107c10",
+        "warn": "#8a5a00",
+        "bad": "#c42b1c",
+        "info": "#0078d7",
+        "term_bg": "#000000",
+        "term_fg": "#d4d4d4",
+        "sel": "#cce8ff",
+        "sel_hover": "#edf6fd",
+        "shadow": "#10182826",
+        "shadow_soft": "#10182814",
+        "overlay": "#f0f0f0e6",
+        "card_shadow": "#1018280f",
+    },
     # Studio Dark — a distinct, contemporary remote-workbench look: deep
     # blue-green surfaces, softened borders, and a mint accent. The palette
     # is intentionally separate from MobaXterm so both visual directions
@@ -274,7 +309,7 @@ PALETTE = {
         "border_subtle": "#3b4252",
         "fg": "#eceff4",
         "fg_dim": "#d8dee9",
-        "fg_muted": "#a5b1c2",
+        "fg_muted": "#bec7d5",
         "accent": "#88c0d0",
         "accent_hover": "#8fbcbb",
         "accent_active": "#81a1c1",

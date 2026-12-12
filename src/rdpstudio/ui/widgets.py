@@ -40,8 +40,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .theme import current_theme, is_dark_theme, palette, palette_color, solid_on, tint
 from .theme import icon as theme_icon
-from .theme import is_dark_theme, palette, palette_color, solid_on, tint
 
 _FONT = '"Segoe UI", "Inter", "Noto Sans", "DejaVu Sans", "Liberation Sans", sans-serif'
 
@@ -97,17 +97,21 @@ class StateChip(QLabel):
             "accent": pal["accent"],
         }.get(color, hexcolor if color != "fg_dim" else pal["fg_dim"])
 
+        classic = current_theme() == "mremoteng"
+        radius = "2px" if classic else "9px"
+        padding = "1px 7px" if classic else "2px 10px 2px 8px"
+        font_size = "10px" if classic else "10.5px"
+        letter_spacing = "0px" if classic else "0.3px"
         return f"""
             QLabel {{
                 background: {bg};
                 color: {text_color};
                 border: 1px solid {border};
-                border-radius: 999px;
-                border-radius: 9px;
-                padding: 2px 10px 2px 8px;
-                font-size: 10.5px;
+                border-radius: {radius};
+                padding: {padding};
+                font-size: {font_size};
                 font-weight: 600;
-                letter-spacing: 0.3px;
+                letter-spacing: {letter_spacing};
                 font-family: {_FONT};
             }}
             """
@@ -395,17 +399,20 @@ class PillBadge(QLabel):
             "warn": tint(pal["warn"], 0x40),
         }.get(kind, pal["border"])
 
+        classic = current_theme() == "mremoteng"
+        radius = "2px" if classic else "8px"
+        padding = "1px 6px" if classic else "1px 9px"
+        letter_spacing = "0px" if classic else "0.2px"
         desired = f"""
             QLabel {{
                 background: {bg};
                 color: {fg};
                 border: 1px solid {border};
-                border-radius: 999px;
-                border-radius: 8px;
-                padding: 1px 9px;
+                border-radius: {radius};
+                padding: {padding};
                 font-size: 11px;
                 font-weight: 600;
-                letter-spacing: 0.2px;
+                letter-spacing: {letter_spacing};
             }}
             """
         if desired != self.styleSheet():

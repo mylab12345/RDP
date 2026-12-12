@@ -1,4 +1,4 @@
-"""Global stylesheets — the *Aurora workbench* design system.
+"""Global stylesheets — the shared Studio/Aurora and classic UI systems.
 
 Format templates — ``apply_theme()`` in ``theme.py`` fills them with the
 palette plus the derived tokens from :func:`rdpstudio.ui.theme.design_tokens`.
@@ -1665,4 +1665,239 @@ QLabel#dashTitle {{ font-size: 22px; }}
 QLabel#h1 {{ font-size: 17px; }}
 QLabel#dashVersion {{ padding: 2px 8px; }}
 QWidget#dashTile {{ border-radius: 10px; }}
+"""
+
+# A classic connection-manager skin for users who prefer mRemoteNG's compact
+# Windows desktop vocabulary over the rounded Studio/MobaXterm workbench.
+# This is appended only for the mremoteng palette so every other theme keeps
+# its existing geometry and component treatment.
+_MREMOTENG_QSS = """
+/* ================= mRemoteNG-inspired desktop chrome ================= */
+* {{
+    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+    font-size: 12px;
+}}
+QMainWindow, QDialog {{ background: {bg}; }}
+QToolTip {{
+    background: #ffffe1;
+    color: #202020;
+    border: 1px solid #767676;
+    border-radius: 0px;
+    padding: 3px 6px;
+    font-size: 11px;
+}}
+QMenuBar {{
+    background: {panel};
+    border: none;
+    border-bottom: 1px solid {border};
+    padding: 0px 4px;
+    spacing: 0px;
+    min-height: 25px;
+    font-size: 12px;
+}}
+QMenuBar::item {{
+    color: {fg_dim};
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 0px;
+    padding: 4px 9px;
+    margin: 1px 0px;
+}}
+QMenuBar::item:selected, QMenuBar::item:pressed {{
+    background: {sel};
+    border-color: {border};
+    color: {fg};
+}}
+QMenu {{
+    background: {bg2};
+    border: 1px solid {border_strong};
+    border-radius: 0px;
+    padding: 2px;
+}}
+QMenu::item {{
+    color: {fg};
+    border-radius: 0px;
+    padding: 5px 28px 5px 24px;
+    margin: 0px;
+}}
+QMenu::item:selected {{ background: {sel}; color: {fg}; }}
+QMenu::separator {{ background: {border}; margin: 3px 5px; }}
+
+QToolBar#moxaToolbar {{
+    background: {panel};
+    border: none;
+    border-bottom: 1px solid {border_strong};
+    padding: 3px 7px;
+    spacing: 2px;
+    min-height: 34px;
+}}
+QToolBar#moxaToolbar QToolButton {{
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 2px;
+    color: {fg_dim};
+    padding: 3px 7px;
+    margin: 0px;
+    min-height: 20px;
+    font-size: 11px;
+    font-weight: 400;
+}}
+QToolBar#moxaToolbar QToolButton:hover {{
+    background: {sel_hover};
+    border-color: {border};
+    color: {fg};
+}}
+QToolBar#moxaToolbar QToolButton:pressed,
+QToolBar#moxaToolbar QToolButton:checked {{
+    background: {sel};
+    border-color: {border_strong};
+    color: {fg};
+}}
+QToolBar#moxaToolbar QToolButton#tbPrimary {{
+    background: {accent};
+    border-color: {accent_active};
+    color: {accent_text};
+    padding: 3px 9px;
+    font-weight: 600;
+}}
+QToolBar#moxaToolbar QToolButton#tbPrimary:hover {{ background: {accent_hover}; }}
+QToolBar#moxaToolbar QToolButton#tbPrimary:pressed {{ background: {accent_active}; }}
+QToolBar#moxaToolbar QToolButton#tbIcon {{ padding: 4px; min-width: 20px; }}
+QToolBar::separator {{ background: {border}; width: 1px; margin: 5px 4px; }}
+QToolButton {{
+    background: transparent; border: 1px solid transparent; border-radius: 2px;
+    color: {fg_dim}; padding: 3px 5px; min-height: 18px;
+}}
+QToolButton:hover {{ background: {sel_hover}; border-color: {border}; color: {fg}; }}
+QToolButton:pressed {{ background: {sel}; border-color: {border_strong}; }}
+QLabel#brandMark {{ background: {accent}; border-radius: 2px; }}
+QLabel#brandName {{ font-family: "Segoe UI", Tahoma, Arial, sans-serif; font-size: 13px; font-weight: 600; }}
+QFrame#brandDivider {{ background: {border}; }}
+
+QWidget#quickConnect {{ background: {bg2}; border: 1px solid {border_strong}; border-radius: 2px; }}
+QWidget#quickConnect:focus-within {{ border: 1px solid {accent}; }}
+QWidget#quickConnect QPushButton {{
+    background: {accent}; border: 1px solid {accent_active}; border-radius: 2px;
+    color: {accent_text}; padding: 3px 9px; margin: 1px; font-weight: 600;
+}}
+QPushButton {{
+    background: {panel}; border: 1px solid {border_strong}; border-radius: 2px;
+    color: {fg}; padding: 4px 9px; min-height: 18px; font-size: 11px; font-weight: 400;
+}}
+QPushButton:hover {{ background: {sel_hover}; border-color: {accent}; }}
+QPushButton:pressed {{ background: {sel}; border-color: {accent_active}; }}
+QPushButton#primary, QPushButton#accent {{
+    background: {accent}; border-color: {accent_active}; border-radius: 2px;
+    color: {accent_text}; font-weight: 600;
+}}
+QPushButton#primary:hover, QPushButton#accent:hover {{ background: {accent_hover}; }}
+QPushButton#ghost {{ border-radius: 2px; }}
+QPushButton#ghost[iconOnly="true"] {{ border-radius: 2px; }}
+QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
+    background: {bg2}; border: 1px solid {border_strong}; border-radius: 2px;
+    padding: 3px 6px; min-height: 18px; color: {fg};
+}}
+QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus,
+QDoubleSpinBox:focus, QComboBox:focus {{ border: 1px solid {accent}; outline: none; }}
+QLineEdit#search, QLineEdit#sideQuick {{
+    border-radius: 2px; padding: 3px 6px; background: {bg2};
+}}
+QComboBox QAbstractItemView {{ border-radius: 0px; padding: 0px; }}
+QComboBox QAbstractItemView::item {{ border-radius: 0px; padding: 4px 8px; }}
+
+QWidget#sidebar {{ background: {panel}; border-right: 1px solid {border_strong}; }}
+QWidget#sidebar[side="right"] {{ border-left: 1px solid {border_strong}; border-right: none; }}
+QWidget#sidebarPanel {{ background: {panel}; }}
+QWidget#sideHeader {{ background: {panel}; border-bottom: 1px solid {border}; }}
+QLabel#sideTitle {{ font-size: 12px; font-weight: 600; color: {fg}; }}
+QLabel#sideCount {{ background: {bg3}; border: 1px solid {border}; border-radius: 2px; color: {fg_dim}; padding: 1px 5px; }}
+QPushButton#sideNew {{ background: {sel}; border: 1px solid {border}; border-radius: 2px; }}
+QPushButton#sideNew:hover {{ background: {sel_hover}; border-color: {accent}; }}
+QPushButton#classicTools {{
+    background: transparent; border: 1px solid transparent; border-radius: 2px; padding: 0px;
+}}
+QPushButton#classicTools:hover {{ background: {sel_hover}; border-color: {border}; }}
+QPushButton#classicCollapse {{
+    background: transparent; border: 1px solid transparent; border-radius: 2px;
+    color: {fg_muted}; padding: 0px; min-height: 18px;
+}}
+QPushButton#classicCollapse:hover {{ background: {sel_hover}; border-color: {border}; color: {fg}; }}
+QPushButton#classicConnections {{
+    background: {panel}; border: 1px solid {border_strong}; border-radius: 2px;
+    color: {fg}; padding: 3px 7px; min-height: 18px;
+}}
+QPushButton#classicConnections:hover {{ background: {sel_hover}; border-color: {accent}; }}
+QTreeView#sessionTree {{
+    background: {bg2}; border: 1px solid {border}; border-radius: 0px; padding: 0px;
+    selection-background-color: {accent}; selection-color: {accent_text};
+}}
+QTreeView#sessionTree::item {{
+    color: {fg_dim}; border-radius: 0px; margin: 0px; padding: 3px 5px; min-height: 20px;
+}}
+QTreeView#sessionTree::item:hover {{ background: {sel_hover}; color: {fg}; }}
+QTreeView#sessionTree::item:selected {{ background: {accent}; color: {accent_text}; }}
+QTreeView#sessionTree::item:selected:!active {{ background: {sel}; color: {fg}; }}
+QTreeView#sessionTree:focus {{ border: 1px solid {accent}; outline: none; }}
+QSplitter::handle:horizontal {{ width: 5px; background: {border}; }}
+QSplitter::handle:horizontal:hover {{ background: {accent}; }}
+
+QTabWidget#sessionTabs::pane {{ background: {bg2}; border: 1px solid {border}; top: -1px; }}
+QTabBar::tab {{
+    background: {bg3}; border: 1px solid {border}; border-bottom: 1px solid {border};
+    border-radius: 0px; color: {fg_dim}; padding: 5px 12px; margin: 0px 1px 0px 0px;
+    min-height: 19px; font-size: 11px; font-weight: 400;
+}}
+QTabBar::tab:selected {{
+    background: {bg2}; border: 1px solid {border_strong}; border-top: 2px solid {accent};
+    border-bottom-color: {bg2}; color: {fg}; font-weight: 600;
+}}
+QTabBar::tab:hover:!selected {{ background: {sel_hover}; color: {fg}; border-color: {border_strong}; }}
+QTabBar::close-button {{ image: none; }}
+QWidget#tabCornerBar {{ background: {panel}; border-bottom: 1px solid {border}; }}
+QWidget#workArea {{ background: {bg2}; border-radius: 0px; }}
+QWidget#sessionHeader {{ background: {panel}; border-bottom: 1px solid {border}; }}
+QLabel#protoChip {{
+    background: {bg3}; border: 1px solid {border}; border-radius: 2px;
+    color: {fg_dim}; padding: 2px 6px; font-size: 10px; font-weight: 600;
+}}
+QLabel#sessionInfo {{ color: {fg_dim}; font-family: "Consolas", "Courier New", monospace; font-size: 11px; }}
+QFrame#sessionSep, QFrame#sessionDivider {{ background: {border}; }}
+QPushButton#sessionAction, QPushButton#sessionClose {{
+    background: transparent; border: 1px solid transparent; border-radius: 2px;
+    color: {fg_dim}; padding: 3px 7px; font-size: 11px; font-weight: 400;
+}}
+QPushButton#sessionAction:hover, QPushButton#sessionClose:hover {{
+    background: {sel_hover}; border-color: {border}; color: {fg};
+}}
+QPushButton#sessionActionPrimary {{
+    background: {accent}; border: 1px solid {accent_active}; border-radius: 2px;
+    color: {accent_text}; padding: 3px 9px; font-size: 11px; font-weight: 600;
+}}
+QPushButton#sessionActionPrimary:hover {{ background: {accent_hover}; }}
+QPushButton#sessionClose:hover {{ color: {bad}; }}
+QWidget#terminalContainer, QWidget#terminalContent {{ background: {term_bg}; }}
+
+QStatusBar {{
+    background: {panel}; border-top: 1px solid {border}; min-height: 22px;
+    padding: 1px 4px; color: {fg_muted}; font-size: 11px;
+}}
+QStatusBar QLabel {{ color: {fg_muted}; padding: 0px 4px; font-size: 11px; }}
+QStatusBar QLabel#statusSession {{
+    background: transparent; border: none; border-radius: 0px; color: {fg_dim};
+    padding: 0px 4px; font-size: 11px; font-weight: 400;
+}}
+QGroupBox {{ background: {bg2}; border: 1px solid {border}; border-radius: 2px; }}
+QGroupBox::title {{ font-size: 11px; }}
+QLabel#dialogGlyph {{ border-radius: 2px; }}
+QWidget#sectionCard, QWidget#card, QWidget#card_hover {{ border-radius: 2px; }}
+QWidget#dashHeroCard, QWidget#dashSectionQuick, QWidget#dashTile {{
+    background: {bg2}; border: 1px solid {border}; border-radius: 2px;
+}}
+QWidget#dashTile:hover {{ background: {sel_hover}; border-color: {accent}; }}
+QLabel#dashVersion, QLabel#protoChip, QLabel#tabCount, QLabel#sideCount {{ border-radius: 2px; }}
+QProgressBar {{ border-radius: 2px; }}
+QProgressBar::chunk {{ border-radius: 0px; }}
+QScrollBar:vertical {{ width: 13px; margin: 0px; background: {bg3}; }}
+QScrollBar::handle:vertical {{ background: {panel3}; border-radius: 2px; margin: 1px; min-height: 24px; }}
+QScrollBar::handle:vertical:hover {{ background: {accent}; }}
 """

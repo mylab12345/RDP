@@ -470,7 +470,7 @@ class MainActionsMixin:
         self.quick.setObjectName("quickInput")
         self.quick.returnPressed.connect(self.quick_connect)
         self.quick.setAccessibleName("Quick connect")
-        self.quick.setToolTip("Open user@host[:port] — port 3389 opens RDP (Enter)")
+        self.quick.setToolTip("SSH by default; use :3389 for RDP (Enter to connect)")
         ql.addWidget(self.quick, 1)
 
         qc_btn = QPushButton("Connect")
