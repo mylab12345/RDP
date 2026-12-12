@@ -1,5 +1,18 @@
 # UI improvement plan — current trends, zero core impact
 
+## Round 13 — compact MobaXterm chrome (2026-12)
+
+The MobaXterm light and dark palettes keep their colors and signature sidebar,
+but now use the compact Windows connection-manager spacing already applied to
+the mRemoteNG theme. This trims toolbar, button, menu, tab, input, list-row, and
+status-bar padding without changing session behavior or hiding MobaXterm tools.
+
+| Area | Change |
+|---|---|
+| **Compact geometry** | Reuse the existing compact connection-manager QSS for both MobaXterm palettes; palette tokens continue to provide every color. |
+| **Preserved behavior** | The MobaXterm light/dark colors, sidebar rail, tools page, terminal, and session actions remain intact. |
+| **Validation** | Added coverage that both MobaXterm palettes receive the compact chrome while Studio Dark remains unchanged. |
+
 ## Round 12 — mRemoteNG-inspired dark connection manager (2026-12)
 
 The default chrome now follows a compact sysadmin desktop layout: a top

@@ -691,7 +691,9 @@ def apply_theme(
     qss = _QSS.format(**fmt)
     if _density == "compact":
         qss += _QSS_COMPACT.format(**fmt)
-    if _current_theme == "mremoteng":
+    if _current_theme in {"mremoteng", "mobaxterm", "mobaxterm_dark"}:
+        # Keep the selected palette, but use the compact Windows connection-
+        # manager geometry for both MobaXterm variants as well as mRemoteNG.
         qss += _MREMOTENG_QSS.format(**fmt)
     try:
         import gc
