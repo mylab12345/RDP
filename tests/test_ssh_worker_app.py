@@ -57,6 +57,33 @@ def _wait_signal(obj, signal_name, timeout=10.0):
     return result["args"], result["timed_out"]
 
 
+def test_stop_requested_during_connect_closes_new_client(qtapp, tmp_path):
+    from rdpstudio.protocols.ssh.worker import AuthMaterial, SshWorker
+
+    class FakeClient:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    client = FakeClient()
+    worker = SshWorker(
+        host="example.invalid",
+        port=22,
+        material=AuthMaterial(host="example.invalid"),
+        known_hosts_path=tmp_path / "known_hosts",
+        host_key_policy="strict",
+        prompter=None,
+    )
+    worker._connect = lambda *_args, **_kwargs: client
+    worker._stop.set()
+
+    worker.connect_and_shell()
+
+    assert client.closed is True
+    assert worker._client is None
+
+
 def test_worker_shell_echo(sshd, ctx, qtapp):
     pytest.importorskip("paramiko")
     from PySide6.QtCore import QThread

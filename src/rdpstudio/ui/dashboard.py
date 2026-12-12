@@ -618,7 +618,7 @@ class DashboardMixin:
         """The 'Recent sessions' card inside its own section wrapper."""
         sessions = sorted(
             self.ctx.store.sessions(),
-            key=lambda s: (not s.options.get("pinned", False), s.name),
+            key=lambda s: (not s.favorite, s.name),
         )[:6]
         if not sessions:
             return None
@@ -634,7 +634,7 @@ class DashboardMixin:
         """Recent-sessions card: protocol badges, pinned first."""
         sessions = sorted(
             self.ctx.store.sessions(),
-            key=lambda s: (not s.options.get("pinned", False), s.name),
+            key=lambda s: (not s.favorite, s.name),
         )[:6]
         recent_card = QWidget()
         recent_card.setObjectName("card")
@@ -666,7 +666,7 @@ class DashboardMixin:
             pi.setFixedSize(20, 20)
             self._dash_recent_rows.append((pi, "proto", sess.protocol))
             il.addWidget(pi)
-            if sess.options.get("pinned", False):
+            if sess.favorite:
                 star = QLabel()
                 star.setPixmap(icon("star", palette()["warn"]).pixmap(QSize(14, 14)))
                 star.setFixedSize(14, 14)

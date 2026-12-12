@@ -209,12 +209,12 @@ fi
 # 6. Verify the installed module resolves to this checkout
 # ---------------------------------------------------------------------------
 say "Verifying installed code"
-if ! installed_path="$("$PYTHON" -c 'import rdpstudio.ui.main_window as m; print(m.__file__)' 2>/dev/null)"; then
-  die "rdpstudio is not importable from $VENV_DIR — run $ROOT_DIR/install.sh"
+if ! installed_path="$("$PYTHON" -c 'import rdpstudio; print(rdpstudio.__file__)' 2>/dev/null)"; then
+  die "rdpstudio package is not importable from $VENV_DIR — run $ROOT_DIR/install.sh"
 fi
 case "$installed_path" in
-  "$ROOT_DIR"/src/rdpstudio/*) ;;
-  *) die "installed module resolved outside this checkout: $installed_path" ;;
+  "$ROOT_DIR"/src/rdpstudio/__init__.py) ;;
+  *) die "installed package resolved outside this checkout: $installed_path" ;;
 esac
 printf '    %s\n' "$installed_path"
 

@@ -8,6 +8,7 @@ and SCP clients.
 from __future__ import annotations
 
 import stat as statmod
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -15,7 +16,7 @@ import pytest
 from rdpstudio.core.retry import RetryPolicy
 from rdpstudio.protocols.ssh import sftp as sftp_mod
 from rdpstudio.protocols.ssh.scp import ScpError, ScpStats
-from rdpstudio.protocols.ssh.sftp import SftpEngine, TransferJob
+from rdpstudio.protocols.ssh.sftp import SftpEngine, TransferJob, TransferState
 
 
 class FakeSftp:
@@ -69,7 +70,7 @@ def _job(**kw) -> TransferJob:
 
 
 @pytest.fixture()
-def engine(qtapp, monkeypatch):
+def engine(monkeypatch):
     eng = SftpEngine(transport_provider=lambda: object(), session_name="sess",
                      transfer_protocol="sftp")
     monkeypatch.setattr(sftp_mod, "TRANSFER_RETRY",
@@ -156,6 +157,41 @@ def test_scp_upload_marks_dirs_recursive(engine, monkeypatch, tmp_path):
 # ----------------------------------------------------------------------
 # transfer mode + retry + history
 # ----------------------------------------------------------------------
+def test_operation_token_can_be_reserved_and_cancelled_from_owner_thread(engine):
+    engine.reserve_operation("reserved")
+    token = engine._operation_events["reserved"]
+    assert not token.is_set()
+
+    engine.cancel("reserved")
+
+    assert token.is_set()
+
+
+def test_transfer_deadline_is_terminal_and_cancel_aware(engine):
+    job = _job(deadline_at=time.monotonic() - 1)
+
+    with pytest.raises(TimeoutError, match="deadline"):
+        engine._cancelled(job)
+
+    assert job.state == TransferState.TIMED_OUT
+    assert job.cancelled.is_set()
+
+
+def test_cancel_all_marks_active_jobs_and_cleans_owner_registry(engine):
+    engine.reserve_operation("active")
+    job = _job(op_id="active")
+    engine._begin_job(job)
+
+    engine.cancel_all()
+    assert job.state == TransferState.CANCELLING
+    assert engine._cancelled(job) is True
+    engine._finish(job, False, "cancelled")
+
+    assert job.state == TransferState.CANCELLED
+    assert "active" not in engine._jobs
+    assert "active" not in engine._operation_events
+
+
 def test_set_transfer_mode(engine):
     assert engine.transfer_mode == "sftp"
     engine.set_transfer_mode("scp")

@@ -181,6 +181,10 @@ class SshWorker(QObject):
             return
 
         if self._stop.is_set():
+            # A graceful shutdown may arrive while connect() is blocked. Once
+            # it returns, release the newly-created client rather than
+            # leaving an authenticated transport behind with no pump thread.
+            self._cleanup()
             return
         try:
             self._open_shell()

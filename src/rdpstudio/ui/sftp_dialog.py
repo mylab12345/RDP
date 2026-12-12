@@ -199,6 +199,8 @@ class _Pane(QWidget):
 
 
 class SftpDialog(QDialog):
+    shutdownComplete = Signal()  # transfer worker exited; close may be retried
+
     _sigChdir = Signal(str)
     _sigList = Signal(str)
     _sigListLocal = Signal(str)
@@ -230,6 +232,10 @@ class SftpDialog(QDialog):
         self.thread = QThread(self)
         self.thread.setObjectName("sftp")
         self.engine.moveToThread(self.thread)
+        self.thread.finished.connect(self.engine.deleteLater)
+        self.thread.finished.connect(self._on_worker_stopped)
+        self._closing = False
+        self._shutdown_complete = False
         self.thread.start()
 
         self._ops: dict[str, dict] = {}
@@ -377,6 +383,8 @@ class SftpDialog(QDialog):
 
     # ------------------------------------------------------------------
     def _call(self, method: str, *args) -> None:
+        if self._closing:
+            return
         if method == "chdir":
             self._sigChdir.emit(str(args[0]))
         elif method == "list_dir":
@@ -468,6 +476,8 @@ class SftpDialog(QDialog):
 
     # -- listings ------------------------------------------------------------
     def _on_listed(self, path: str, entries: list[dict]) -> None:
+        if self._closing:
+            return
         self.remote.path.setText(path)
         self._raw_remote_entries = entries
         self._render_remote_entries()
@@ -505,6 +515,8 @@ class SftpDialog(QDialog):
         self._render_entries(self.remote, self._raw_remote_entries, keep_dot_entries=True)
 
     def _on_listed_local(self, path: str, entries: list[dict]) -> None:
+        if self._closing:
+            return
         self.local.path.setText(path)
         self._raw_local_entries = entries
         self._render_local_entries()
@@ -557,6 +569,8 @@ class SftpDialog(QDialog):
                 toast(self, f"Could not open file: {exc}", "bad")
 
     def _on_file_read(self, remote_path: str, data: bytes) -> None:
+        if self._closing:
+            return
         editor = FileEditorDialog(
             remote_path,
             initial_content=data,
@@ -580,6 +594,9 @@ class SftpDialog(QDialog):
     def _on_file_written(
         self, remote_path: str, request_id: str, ok: bool, message: str
     ) -> None:
+        if self._closing:
+            self._pending_editor_saves.pop(request_id, None)
+            return
         editor = self._pending_editor_saves.pop(request_id, None)
         if editor is not None:
             editor.save_completed(request_id, ok, message)
@@ -646,6 +663,8 @@ class SftpDialog(QDialog):
         return names
 
     def _transfer(self, direction: str, names: list[str] | None = None) -> None:
+        if self._closing:
+            return
         if direction == "download":
             names = names or self._selected_names(self.remote)
             if not names:
@@ -677,6 +696,9 @@ class SftpDialog(QDialog):
             self._call("upload_to", op_id, self.remote.path.text(), payload)
 
     def _track(self, op_id: str, direction: str, names: list[str], dest: str) -> None:
+        if self._closing:
+            return
+        self.engine.reserve_operation(op_id)
         arrow = "⇩ download" if direction == "download" else "⇧ upload"
         item = QTreeWidgetItem([arrow, f"{len(names)} item(s) → {dest}", "0 %", "", "running…"])
         self.queue.addTopLevelItem(item)
@@ -687,6 +709,8 @@ class SftpDialog(QDialog):
         self._transfer_label.setText(f"{arrow} — {len(names)} item(s)")
 
     def _on_progress(self, op_id, done, total, files, files_total, rate) -> None:
+        if self._closing:
+            return
         op = self._ops.get(op_id)
         if not op:
             return
@@ -709,6 +733,9 @@ class SftpDialog(QDialog):
         self._transfer_rate.setText(files_text)
 
     def _on_done(self, op_id, ok, message) -> None:
+        if self._closing:
+            self._ops.pop(op_id, None)
+            return
         op = self._ops.pop(op_id, None)
         if op:
             op["item"].setText(4, message)
@@ -723,11 +750,34 @@ class SftpDialog(QDialog):
         self._call("list_local", self.local.path.text())
 
     def _on_opdone(self, op, ok, message) -> None:
+        if self._closing:
+            return
         if op in ("mkdir", "remove", "rename"):
             self._call("list_dir", self.remote.path.text())
 
     # -- close -----------------------------------------------------------------
+    def _on_worker_stopped(self) -> None:
+        """Finish a deferred close only after the worker thread has exited."""
+        if self._closing and not self._shutdown_complete:
+            self._shutdown_complete = True
+            self.shutdownComplete.emit()
+            QTimer.singleShot(0, self.close)
+
     def closeEvent(self, event) -> None:  # noqa: N802
+        if self._shutdown_complete:
+            super().closeEvent(event)
+            return
+
+        self._closing = True
+        self.engine.request_shutdown()
         self.thread.quit()
-        self.thread.wait(2000)
-        super().closeEvent(event)
+        if self.thread.wait(2000):
+            self._shutdown_complete = True
+            super().closeEvent(event)
+            return
+
+        # A blocking Paramiko operation may outlive the bounded join. Keep the
+        # dialog (and its QThread owner) alive; _on_worker_stopped retries the
+        # close after the worker has returned instead of deleting a running
+        # QThread or allowing late callbacks to touch a closing widget.
+        event.ignore()

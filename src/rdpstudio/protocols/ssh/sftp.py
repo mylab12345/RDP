@@ -23,6 +23,7 @@ import stat
 import threading
 import time
 from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
 
 import paramiko
@@ -62,6 +63,16 @@ class RemoteEntry:
         }
 
 
+class TransferState(str, Enum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    CANCELLING = "cancelling"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    TIMED_OUT = "timed_out"
+
+
 @dataclass
 class TransferJob:
     op_id: str
@@ -77,6 +88,8 @@ class TransferJob:
     files_done: int = 0
     files_total: int = 0
     started_at: float = field(default_factory=time.monotonic)
+    deadline_at: float | None = None
+    state: TransferState = TransferState.QUEUED
     cancelled: threading.Event = field(default_factory=threading.Event)
 
 
@@ -95,15 +108,32 @@ class SftpEngine(QObject):
     fileWritten = Signal(str, bool, str)  # legacy path, ok, message
     fileWriteAcknowledged = Signal(str, str, bool, str)  # path, request_id, ok, message
 
-    def __init__(self, transport_provider, session_name: str = "", transfer_protocol: str = "sftp") -> None:
+    def __init__(
+        self,
+        transport_provider,
+        session_name: str = "",
+        transfer_protocol: str = "sftp",
+        operation_timeout: float = 8 * 60 * 60,
+    ) -> None:
         """``transport_provider``: callable returning a live paramiko Transport
-        (called on the engine thread)."""
+        (called on the engine thread).
+
+        Cancellation tokens are reserved by the UI before work is queued, so
+        closing a window can cancel even an operation that has not entered its
+        worker slot yet. The finite deadline is checked between I/O chunks;
+        protocol/socket timeouts bound a single blocking I/O call.
+        """
         super().__init__()
         self._transport_provider = transport_provider
         self._session_name = session_name
         self._transfer_mode = transfer_protocol if transfer_protocol in ("sftp", "scp") else "sftp"
+        self._operation_timeout = max(1.0, float(operation_timeout))
         self._sftp: paramiko.SFTPClient | None = None
         self._jobs: dict[str, TransferJob] = {}
+        self._operation_events: dict[str, threading.Event] = {}
+        self._operation_deadlines: dict[str, float] = {}
+        self._operations_lock = threading.RLock()
+        self._shutdown_requested = False
         self._pending_locals: dict[str, str] = {}
         self._pending_remotes: dict[str, str] = {}
 
@@ -121,6 +151,62 @@ class SftpEngine(QObject):
     def transfer_mode(self) -> str:
         return self._transfer_mode
 
+    def reserve_operation(self, op_id: str) -> None:
+        """Reserve a cancellation token before a transfer signal is queued.
+
+        This small registry is protected independently of QObject thread
+        affinity and may therefore be called directly from the GUI thread.
+        """
+        if not op_id:
+            raise ValueError("operation id must not be empty")
+        with self._operations_lock:
+            if self._shutdown_requested:
+                raise RuntimeError("transfer engine is shutting down")
+            self._operation_events.setdefault(op_id, threading.Event())
+            self._operation_deadlines.setdefault(
+                op_id, time.monotonic() + self._operation_timeout
+            )
+
+    def cancel_all(self) -> None:
+        """Cancel every reserved or active transfer from any thread."""
+        with self._operations_lock:
+            events = tuple(self._operation_events.values())
+            for job in self._jobs.values():
+                if job.state in (TransferState.QUEUED, TransferState.RUNNING):
+                    job.state = TransferState.CANCELLING
+        for event in events:
+            event.set()
+
+    def request_shutdown(self) -> None:
+        """Reject new work, cancel transfers, and close the SFTP channel.
+
+        Closing only the SFTP channel (not the borrowed SSH transport) is a
+        best-effort way to interrupt a blocked file operation without taking
+        down the interactive session.
+        """
+        with self._operations_lock:
+            self._shutdown_requested = True
+        self.cancel_all()
+        sftp = self._sftp
+        if sftp is not None:
+            try:
+                sftp.close()
+            except Exception:  # noqa: BLE001 — shutdown remains best-effort
+                log.debug("SFTP channel already closed during shutdown", exc_info=True)
+
+    def _begin_job(self, job: TransferJob) -> None:
+        with self._operations_lock:
+            event = self._operation_events.setdefault(job.op_id, threading.Event())
+            deadline = self._operation_deadlines.setdefault(
+                job.op_id, time.monotonic() + self._operation_timeout
+            )
+            if self._shutdown_requested:
+                event.set()
+            job.cancelled = event
+            job.deadline_at = job.deadline_at or deadline
+            job.state = TransferState.RUNNING
+            self._jobs[job.op_id] = job
+
     # ------------------------------------------------------------------
     @Slot()
     def ensure_open(self) -> None:
@@ -134,6 +220,9 @@ class SftpEngine(QObject):
             self._sftp = paramiko.SFTPClient.from_transport(transport)
             if self._sftp is None:
                 raise RuntimeError("server does not support SFTP")
+            # Bound one blocking channel read/write as well as the overall
+            # operation deadline checked between chunks.
+            self._sftp.get_channel().settimeout(min(30.0, self._operation_timeout))
             self.connected.emit()
         except Exception as exc:  # noqa: BLE001
             self.failed.emit(str(exc))
@@ -235,12 +324,11 @@ class SftpEngine(QObject):
             protocol=self._transfer_mode, session=self._session_name,
             sources=[n for n in names.split("\n") if n.strip()],
         )
-        self._jobs[op_id] = job
+        self._begin_job(job)
         local_dir = self._pending_locals.pop(op_id, "")
         job.dest = local_dir
         if not job.sources:
-            self._jobs.pop(op_id, None)
-            self.transferDone.emit(op_id, False, "nothing selected")
+            self._finish(job, False, "nothing selected", record_history=False)
             return
         try:
             targets = [posixpath.join(remote_dir, n) for n in job.sources]
@@ -264,12 +352,11 @@ class SftpEngine(QObject):
             protocol=self._transfer_mode, session=self._session_name,
             sources=[n for n in names.split("\n") if n.strip()],
         )
-        self._jobs[op_id] = job
+        self._begin_job(job)
         remote_dir = self._pending_remotes.pop(op_id, "")
         job.dest = remote_dir
         if not job.sources:
-            self._jobs.pop(op_id, None)
-            self.transferDone.emit(op_id, False, "nothing selected")
+            self._finish(job, False, "nothing selected", record_history=False)
             return
         try:
             targets = [os.path.join(local_dir, n) for n in job.sources]
@@ -303,17 +390,33 @@ class SftpEngine(QObject):
 
     @Slot(str)
     def cancel(self, op_id: str) -> None:
-        job = self._jobs.get(op_id)
-        if job:
+        with self._operations_lock:
+            event = self._operation_events.get(op_id)
+            job = self._jobs.get(op_id)
+            if job and job.state in (TransferState.QUEUED, TransferState.RUNNING):
+                job.state = TransferState.CANCELLING
+        if event is not None:
+            event.set()
+        elif job is not None:
             job.cancelled.set()
 
     def _cancelled(self, job: TransferJob) -> bool:
-        return job.cancelled.is_set()
+        if job.deadline_at is not None and time.monotonic() >= job.deadline_at:
+            job.state = TransferState.TIMED_OUT
+            job.cancelled.set()
+            raise TimeoutError("transfer deadline exceeded")
+        if job.cancelled.is_set():
+            if job.state != TransferState.TIMED_OUT:
+                job.state = TransferState.CANCELLED
+            return True
+        return False
 
     # -- recursive walks ---------------------------------------------------
     def _compute_totals(self, targets: list[str], job: TransferJob) -> None:
         assert self._sftp is not None
         for t in targets:
+            if self._cancelled(job):
+                raise RuntimeError("cancelled")
             st = self._sftp.stat(t)
             if stat.S_ISDIR(st.st_mode):
                 for child in self._sftp.listdir(t):
@@ -324,6 +427,8 @@ class SftpEngine(QObject):
 
     def _compute_totals_local(self, targets: list[str], job: TransferJob) -> None:
         for t in targets:
+            if self._cancelled(job):
+                raise RuntimeError("cancelled")
             p = Path(t)
             if p.is_dir():
                 for child in p.iterdir():
@@ -563,8 +668,22 @@ class SftpEngine(QObject):
             job.op_id, job.done_bytes, job.total_bytes, job.files_done, job.files_total, rate
         )
 
-    def _finish(self, job: TransferJob, ok: bool, message: str) -> None:
-        self._jobs.pop(job.op_id, None)
+    def _finish(
+        self, job: TransferJob, ok: bool, message: str, *, record_history: bool = True
+    ) -> None:
+        with self._operations_lock:
+            self._jobs.pop(job.op_id, None)
+            self._operation_events.pop(job.op_id, None)
+            self._operation_deadlines.pop(job.op_id, None)
+            if job.state == TransferState.TIMED_OUT:
+                ok = False
+                message = "transfer deadline exceeded"
+            elif job.cancelled.is_set():
+                job.state = TransferState.CANCELLED
+                ok = False
+                message = "cancelled"
+            else:
+                job.state = TransferState.SUCCEEDED if ok else TransferState.FAILED
         duration = max(0.0, time.monotonic() - job.started_at)
         if job.direction == "download":
             source = f"{job.remote_root} ({len(job.sources)} item(s))"
@@ -572,18 +691,19 @@ class SftpEngine(QObject):
         else:
             source = f"{job.local_root} ({len(job.sources)} item(s))"
             dest = job.dest
-        log_transfer(TransferRecord(
-            protocol=job.protocol,
-            direction=job.direction,
-            session=self._session_name,
-            source=source,
-            destination=dest,
-            bytes_total=job.done_bytes if ok else job.total_bytes,
-            files_total=job.files_done if ok else job.files_total,
-            ok=ok,
-            error="" if ok else message[:300],
-            duration_s=round(duration, 2),
-        ))
+        if record_history:
+            log_transfer(TransferRecord(
+                protocol=job.protocol,
+                direction=job.direction,
+                session=self._session_name,
+                source=source,
+                destination=dest,
+                bytes_total=job.done_bytes if ok else job.total_bytes,
+                files_total=job.files_done if ok else job.files_total,
+                ok=ok,
+                error="" if ok else message[:300],
+                duration_s=round(duration, 2),
+            ))
         self.transferDone.emit(job.op_id, ok, message)
 
     @Slot(str)

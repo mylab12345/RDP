@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import pytest
+
+from rdpstudio.core.persistence import ConcurrentWriteError
+from rdpstudio.tools import snippets as snippets_module
 from rdpstudio.tools.snippets import DEFAULT_SNIPPETS, Snippet, SnippetStore
 
 
@@ -66,6 +70,60 @@ def test_snippet_import_rejects_malformed_entries(tmp_path):
     before = len(store.snippets())
     assert store.import_dict({"snippets": [{"name": "", "command": "uptime"}, "bad"]}) == 0
     assert len(store.snippets()) == before
+
+
+def test_legacy_snippet_list_migrates_and_keeps_backup(tmp_path):
+    import json
+
+    path = tmp_path / "snippets.json"
+    legacy = json.dumps([{"id": "legacy", "name": "Old", "command": "uptime"}])
+    path.write_text(legacy, encoding="utf-8")
+
+    store = SnippetStore(path)
+
+    assert store.get("legacy").command == "uptime"
+    current = json.loads(path.read_text(encoding="utf-8"))
+    assert current["format"] == 2
+    assert (tmp_path / "snippets.json.bak").read_text(encoding="utf-8") == legacy
+
+
+def test_snippet_mutations_are_transactional_and_detect_other_writers(tmp_path, monkeypatch):
+    path = tmp_path / "snippets.json"
+    store = SnippetStore(path)
+    saved = Snippet(name="Known", command="uptime")
+    store.upsert(saved)
+    stale = SnippetStore(path)
+
+    def fail_write(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(snippets_module, "atomic_write_text", fail_write)
+    with pytest.raises(OSError, match="disk full"):
+        store.delete(saved.id)
+    assert store.get(saved.id) is not None
+    monkeypatch.undo()
+
+    store.upsert(Snippet(name="External", command="whoami"))
+    with pytest.raises(ConcurrentWriteError):
+        stale.upsert(Snippet(name="Stale", command="id"))
+    assert all(item.name != "Stale" for item in stale.snippets())
+
+
+def test_failed_snippet_quarantine_does_not_overwrite_original(tmp_path, monkeypatch):
+    path = tmp_path / "snippets.json"
+    original = '{"format": 99, "snippets": []}'
+    path.write_text(original, encoding="utf-8")
+
+    def fail_quarantine(*_args, **_kwargs):
+        raise OSError("state directory is read-only")
+
+    monkeypatch.setattr(snippets_module, "quarantine_state_file", fail_quarantine)
+    store = SnippetStore(path)
+
+    assert store.snippets()
+    with pytest.raises(ConcurrentWriteError):
+        store.upsert(Snippet(name="must-not-overwrite", command="id"))
+    assert path.read_text(encoding="utf-8") == original
 
 
 def test_snippet_duplicate_creates_a_persisted_independent_copy(tmp_path):

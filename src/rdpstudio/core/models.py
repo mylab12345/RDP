@@ -7,6 +7,7 @@ require changes to the persistence layer.
 
 from __future__ import annotations
 
+import copy
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -33,7 +34,9 @@ __all__ = [
     "AUTH_KEY",
     "AUTH_NONE",
     "AUTH_PASSWORD",
+    "ConnectionTemplate",
     "Forward",
+    "TemplatePreview",
     "PROTOCOL_LOCAL",
     "PROTOCOL_RDP",
     "PROTOCOL_SSH",
@@ -169,6 +172,17 @@ class Session:
     updated_at: float = field(default_factory=time.time)
 
     # ------------------------------------------------------------------
+    @property
+    def favorite(self) -> bool:
+        """First-class favorite flag backed by the historical ``pinned`` key."""
+        return as_bool(self.options.get("pinned", False), False)
+
+    @favorite.setter
+    def favorite(self, value: object) -> None:
+        favorite = as_bool(value, False)
+        if favorite or "pinned" in self.options:
+            self.options["pinned"] = favorite
+
     def display_name(self) -> str:
         return self.name or self.target()
 
@@ -183,8 +197,6 @@ class Session:
         return self.host, int(self.port or (3389 if self.protocol == PROTOCOL_RDP else 22))
 
     def copy(self) -> Session:
-        import copy
-
         dup = copy.deepcopy(self)
         dup.id = new_id()
         dup.created_at = dup.updated_at = time.time()
@@ -233,6 +245,7 @@ class Session:
             "rdp_gateway_user": self.rdp_gateway_user,
             "rdp_shares": [share.to_dict() for share in self.rdp_shares],
             "options": dict(self.options),
+            "favorite": self.favorite,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
         }
@@ -303,9 +316,143 @@ class Session:
         s.rdp_shares = shares_from_dicts(d.get("rdp_shares"))
         options = d.get("options", {})
         s.options = dict(options) if isinstance(options, dict) else {}
+        s.favorite = as_bool(d.get("favorite", s.options.get("pinned", False)), False)
         s.created_at = as_float(d.get("created_at", time.time()), time.time())
         s.updated_at = as_float(d.get("updated_at", time.time()), time.time())
         return s
+
+
+
+_TEMPLATE_SECURITY_FIELDS = frozenset(
+    {
+        "protocol",
+        "auth",
+        "key_path",
+        "jump_session_id",
+        "forwards",
+        "agent_forwarding",
+        "x11_forwarding",
+        "rdp_clipboard",
+        "rdp_drives",
+        "rdp_printer",
+        "rdp_audio_mode",
+        "rdp_cert_ignore",
+        "rdp_pass_on_cmdline",
+        "rdp_gateway_host",
+        "rdp_gateway_port",
+        "rdp_gateway_user",
+        "rdp_shares",
+    }
+)
+_TEMPLATE_SAFE_FIELDS = frozenset(
+    {
+        "name",
+        "group",
+        "host",
+        "port",
+        "username",
+        "timeout",
+        "startup_command",
+        "auto_reconnect",
+        "keepalive",
+        "description",
+        "tags",
+        "compression",
+        "rdp_width",
+        "rdp_height",
+        "rdp_color_depth",
+        "rdp_fullscreen",
+        "rdp_fit_screen",
+    }
+)
+_TEMPLATE_FIELDS = _TEMPLATE_SAFE_FIELDS | _TEMPLATE_SECURITY_FIELDS
+
+
+@dataclass
+class TemplatePreview:
+    """A safe candidate plus security-sensitive values needing confirmation."""
+
+    session: Session
+    security_changes: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class ConnectionTemplate:
+    """Credential-free connection template with explicit security preview."""
+
+    id: str = field(default_factory=new_id)
+    name: str = ""
+    values: dict[str, Any] = field(default_factory=dict)
+    description: str = ""
+    created_at: float = field(default_factory=time.time)
+
+    @classmethod
+    def from_session(
+        cls, name: str, session: Session, description: str = ""
+    ) -> ConnectionTemplate:
+        values = session.to_dict()
+        for key in (
+            "id", "password", "credential_id", "options", "favorite", "created_at", "updated_at"
+        ):
+            values.pop(key, None)
+        return cls(name=name.strip(), values=values, description=description.strip())
+
+    @classmethod
+    def from_dict(cls, data: object) -> ConnectionTemplate:
+        if not isinstance(data, dict):
+            return cls(id="", name="")
+        raw_values = data.get("values", {})
+        values = {}
+        if isinstance(raw_values, dict):
+            values = {
+                key: copy.deepcopy(value)
+                for key, value in raw_values.items()
+                if isinstance(key, str) and key in _TEMPLATE_FIELDS
+            }
+        return cls(
+            id=str(data.get("id") or new_id()),
+            name=str(data.get("name") or ""),
+            values=values,
+            description=str(data.get("description") or ""),
+            created_at=as_float(data.get("created_at", time.time()), time.time(), minimum=0.0),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        # Passwords, credential references, and free-form plugin options are
+        # never serialized in a template; select these on the target session.
+        safe_values = {
+            key: copy.deepcopy(value)
+            for key, value in self.values.items()
+            if isinstance(key, str) and key in _TEMPLATE_FIELDS
+        }
+        return {
+            "id": self.id,
+            "name": self.name,
+            "values": safe_values,
+            "description": self.description,
+            "created_at": self.created_at,
+        }
+
+    def preview(self, target: Session) -> TemplatePreview:
+        candidate = copy.deepcopy(target)
+        pending: dict[str, Any] = {}
+        for key, value in self.values.items():
+            if key in _TEMPLATE_SECURITY_FIELDS:
+                pending[key] = copy.deepcopy(value)
+            elif key in _TEMPLATE_SAFE_FIELDS:
+                setattr(candidate, key, copy.deepcopy(value))
+        candidate.id = target.id
+        return TemplatePreview(candidate, pending)
+
+    def apply_to(
+        self, target: Session, approved_security_fields: set[str] | None = None
+    ) -> TemplatePreview:
+        """Apply safe values; apply sensitive values only when named explicitly."""
+        preview = self.preview(target)
+        for key in approved_security_fields or set():
+            if key in preview.security_changes:
+                setattr(preview.session, key, copy.deepcopy(preview.security_changes[key]))
+        return preview
 
 
 def default_port_for(protocol: str) -> int:
