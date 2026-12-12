@@ -48,6 +48,7 @@ class SessionTree(QWidget):
     sideFlipRequested = Signal()  # Ctrl+Shift+B / double-click the grip
     collapseRequested = Signal()  # rail chevron → collapse the whole panel
     quickConnectRequested = Signal()  # Enter in the sidebar quick-connect box
+    selectionChanged = Signal(str)  # selected saved-session id, or empty for folders
     # Tools-page rows (MobaXterm's Tools pane mirrors the Tools menu)
     networkToolsRequested = Signal()
     keyUtilityRequested = Signal()
@@ -288,6 +289,7 @@ class SessionTree(QWidget):
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._context_menu)
         self.tree.itemDoubleClicked.connect(self._double_clicked)
+        self.tree.currentItemChanged.connect(self._current_item_changed)
         self.tree.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         layout.addWidget(self.tree, 1)
 
@@ -457,6 +459,8 @@ class SessionTree(QWidget):
             self.tree.setUpdatesEnabled(True)
 
     def _reload(self) -> None:
+        selected_id = self.selected_session_id()
+        self._items_by_id: dict[str, QTreeWidgetItem] = {}
         self.tree.clear()
         reg = registry()
         sessions = self.store.sessions()
@@ -531,6 +535,11 @@ class SessionTree(QWidget):
             self.tree.expandAll()
 
         self._sync_empty_states()
+        selected_item = self._items_by_id.get(selected_id or "")
+        if selected_item is not None:
+            self.tree.setCurrentItem(selected_item)
+        else:
+            self.selectionChanged.emit("")
 
     def _sync_empty_states(self) -> None:
         """Show the right empty state (or the tree) for the current data."""
@@ -586,6 +595,7 @@ class SessionTree(QWidget):
             tooltip += "\nPinned — right-click to unpin"
         item.setToolTip(0, tooltip)
         parent.addChild(item)
+        self._items_by_id[s.id] = item
 
     def _on_tag_filter(self, _index: int) -> None:
         self._tag_filter = self.tag_filter.currentData() or ""
@@ -624,6 +634,14 @@ class SessionTree(QWidget):
         session_id = item.data(0, ROLE_ID)
         if session_id:
             self.connectRequested.emit(session_id)
+
+    def _current_item_changed(
+        self,
+        item: QTreeWidgetItem | None,
+        _previous: QTreeWidgetItem | None = None,
+    ) -> None:
+        session_id = item.data(0, ROLE_ID) if item is not None else ""
+        self.selectionChanged.emit(str(session_id or ""))
 
     def selected_session_id(self) -> str | None:
         item = self.tree.currentItem()

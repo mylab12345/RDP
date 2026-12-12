@@ -1,4 +1,4 @@
-"""Regression coverage for the classic connection-manager default."""
+"""Regression coverage for the dark mRemoteNG-style connection manager."""
 
 from __future__ import annotations
 
@@ -32,8 +32,12 @@ def test_default_workbench_quick_connect_keeps_ssh_and_rdp_routes(home, qtapp) -
     win.open_session = opened.append
 
     assert settings.theme == "mremoteng"
+    assert theme.is_dark_theme(settings.theme)
     assert win.sidebar._classic_mode
     assert win.sidebar._side_title.text() == "Connections"
+    assert win.main_splitter.count() == 2
+    assert win.content_splitter.count() == 2
+    assert win.content_splitter.widget(1) is win.config_panel
 
     win.quick.setText("ops@linux.example")
     win.quick_connect()
@@ -45,6 +49,21 @@ def test_default_workbench_quick_connect_keeps_ssh_and_rdp_routes(home, qtapp) -
         ("rdp", 3389, "admin"),
     ]
     assert len(ctx.store.sessions()) == 2
+
+    first = ctx.store.sessions()[0]
+    item = win.sidebar._items_by_id[first.id]
+    win.sidebar.tree.setCurrentItem(item)
+    assert win.config_panel._session_id == first.id
+    assert win.config_panel._fields["protocol"].text() == first.protocol.upper()
+    assert win.config_panel._fields["host"].text() == first.host
+    assert win.config_panel._fields["port"].text() == str(first.port)
+
+    # The tree double-click path reaches open_session (which creates a fresh
+    # tab); stubbing it keeps the regression independent of live transports.
+    win.sidebar._double_clicked(item, 0)
+    assert opened[-1].id == first.id
+    win.config_panel._connect_button.click()
+    assert opened[-1].id == first.id
 
     win.close()
     qtapp.processEvents()

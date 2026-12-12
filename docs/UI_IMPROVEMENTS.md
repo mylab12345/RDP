@@ -1,23 +1,25 @@
 # UI improvement plan — current trends, zero core impact
 
-## Round 12 — mRemoteNG-inspired connection manager (2026-12)
+## Round 12 — mRemoteNG-inspired dark connection manager (2026-12)
 
-The default chrome now follows a compact, familiar desktop connection-manager
-layout: a left Connections tree, flat toolbar and menu, rectangular selection
-states, and document-style workspace tabs. The icon rail is replaced by a
-small in-pane Tools switcher in this theme; the existing rail remains available
-in the Studio and MobaXterm themes. This is a presentation-only change: saved
-sessions, the `:3389` RDP quick-connect rule, SSH defaults, credential handling,
-and protocol controllers are unchanged. Both protocols use the same tab and
-connection-tree flow.
+The default chrome now follows a compact sysadmin desktop layout: a top
+command bar, searchable left Connections tree with folders, central tabbed
+sessions, a right-side configuration inspector, and a bottom live status bar.
+The dark palette uses square Windows-style controls, restrained blue selection,
+and monospace connection values. The icon rail is replaced by a small in-pane
+Tools switcher in this theme; the existing rail remains available in Studio
+and MobaXterm themes. This is a presentation-only change: saved sessions, the
+`:3389` RDP quick-connect rule, SSH defaults, credential handling, and protocol
+controllers are unchanged. Both protocols use the same tab and tree flow.
 
 | Area | Change |
 |---|---|
-| **Default theme** | Added the light `mremoteng` palette and selected it for new profiles; `studio_dark` and all previous palettes remain available. |
-| **Classic chrome** | Flattened the menu, command bar, connection tree, tabs, session controls, status bar, and dashboard surfaces with a square Windows-style visual scale. |
-| **Connections pane** | The default theme hides the vertical rail, labels the saved-session tree **Connections**, and exposes Tools / Connections navigation and a collapse control in the pane. |
-| **SSH and RDP parity** | Both protocols retain their own controller and content surface inside the same tabbed workspace; SSH keeps its terminal and file/tunnel actions, while RDP keeps its desktop surface. Quick Connect remains SSH by default and selects RDP on port 3389. |
-| **Validation** | Added coverage for the mRemoteNG palette, compact pane navigation, and the unchanged SSH/RDP quick-connect routing. |
+| **Default theme** | Updated `mremoteng` to a dark compact palette and selected it for new profiles; Studio Dark and all previous palettes remain available. |
+| **Sysadmin workspace** | Kept the flat top command bar, added a three-column workbench with resizable session/config panels, and retained the bottom connection-state bar. |
+| **Connections pane** | The default theme hides the vertical rail, labels the saved-session tree **Connections**, keeps folders and live search, and exposes Tools / Connections navigation and a collapse control. |
+| **Configuration inspector** | Added Host, Port, User, Password, Protocol, and Display properties with a safe masked-password indicator. Connect opens a new tab; Edit reuses the existing session dialog and persistence path. |
+| **SSH and RDP parity** | Both protocols retain their own controller and content surface inside the same tabbed workspace; SSH keeps its terminal and file/tunnel actions, while RDP keeps its desktop surface. Double-click opens a fresh tab. Quick Connect remains SSH by default and selects RDP on port 3389. |
+| **Validation** | Added coverage for the dark mRemoteNG palette, three-pane layout, connection inspector, and unchanged SSH/RDP quick-connect routing. |
 
 ## Round 11 — Studio Workbench overhaul, updated icon set & dialog modernization (2026-10)
 

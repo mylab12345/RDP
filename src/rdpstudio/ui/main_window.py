@@ -7,12 +7,13 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QSize, Qt, QTimer
+from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFileDialog,
+    QFormLayout,
     QFrame,
     QHBoxLayout,
     QInputDialog,
@@ -35,7 +36,7 @@ from PySide6.QtWidgets import (
 from .. import APP_NAME, __version__
 from ..core import paths
 from ..core.log import get_logger
-from ..core.models import Session
+from ..core.models import Session, default_port_for
 from ..core.plugin import (
     SessionContext,
     SessionController,
@@ -96,6 +97,178 @@ class _ResponsiveBar(QWidget):
         super().resizeEvent(event)
         if callable(self.on_resize):
             self.on_resize(event.size().width())
+
+
+class ConnectionConfigPanel(QWidget):
+    """Compact, read-only connection inspector with the existing full editor."""
+
+    connectRequested = Signal(str)
+    editRequested = Signal(str)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("configPanel")
+        self.setMinimumWidth(238)
+        self.setMaximumWidth(360)
+        self._session_id = ""
+        self._fields: dict[str, QLineEdit] = {}
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        header = QWidget()
+        header.setObjectName("configHeader")
+        header_layout = QVBoxLayout(header)
+        header_layout.setContentsMargins(11, 11, 11, 9)
+        header_layout.setSpacing(3)
+
+        eyebrow = QLabel("CONNECTION CONFIG")
+        eyebrow.setObjectName("configEyebrow")
+        header_layout.addWidget(eyebrow)
+
+        self._title = QLabel("No connection selected")
+        self._title.setObjectName("configTitle")
+        self._title.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        header_layout.addWidget(self._title)
+
+        self._summary = QLabel("Select a saved connection from the tree.")
+        self._summary.setObjectName("configSummary")
+        self._summary.setWordWrap(True)
+        header_layout.addWidget(self._summary)
+        root.addWidget(header)
+
+        divider = QFrame()
+        divider.setObjectName("configDivider")
+        divider.setFrameShape(QFrame.Shape.HLine)
+        root.addWidget(divider)
+
+        fields_widget = QWidget()
+        fields_widget.setObjectName("configForm")
+        form = QFormLayout(fields_widget)
+        form.setContentsMargins(10, 11, 10, 8)
+        form.setHorizontalSpacing(8)
+        form.setVerticalSpacing(7)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+
+        for key, label_text in (
+            ("host", "Host"),
+            ("port", "Port"),
+            ("user", "User"),
+            ("password", "Password"),
+            ("protocol", "Protocol"),
+            ("display", "Display"),
+        ):
+            label = QLabel(label_text)
+            label.setObjectName("configFieldLabel")
+            label.setMinimumWidth(56)
+            field = QLineEdit()
+            field.setObjectName("configValue")
+            field.setReadOnly(True)
+            field.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            field.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+            field.setMinimumHeight(26)
+            field.setAccessibleName(label_text)
+            if key == "password":
+                field.setEchoMode(QLineEdit.EchoMode.Password)
+            form.addRow(label, field)
+            self._fields[key] = field
+        root.addWidget(fields_widget)
+        root.addStretch(1)
+
+        actions = QWidget()
+        actions.setObjectName("configActions")
+        actions_layout = QHBoxLayout(actions)
+        actions_layout.setContentsMargins(10, 8, 10, 8)
+        actions_layout.setSpacing(6)
+
+        self._connect_button = QPushButton("Connect")
+        self._connect_button.setObjectName("configConnect")
+        self._connect_button.setIcon(icon("connect"))
+        self._connect_button.setToolTip("Open this connection in a new session tab")
+        self._connect_button.clicked.connect(self._connect_selected)
+        actions_layout.addWidget(self._connect_button, 1)
+
+        self._edit_button = QPushButton("Edit…")
+        self._edit_button.setObjectName("configEdit")
+        self._edit_button.setIcon(icon("edit"))
+        self._edit_button.setToolTip("Edit advanced connection settings")
+        self._edit_button.clicked.connect(self._edit_selected)
+        actions_layout.addWidget(self._edit_button)
+        root.addWidget(actions)
+
+        self._hint = QLabel("Double-click a connection to open it in a new tab.")
+        self._hint.setObjectName("configHint")
+        self._hint.setWordWrap(True)
+        self._hint.setContentsMargins(10, 0, 10, 10)
+        root.addWidget(self._hint)
+        self.set_session(None)
+
+    def set_session(self, session: Session | None) -> None:
+        """Show properties without duplicating or bypassing session-edit logic."""
+        self._session_id = session.id if session is not None else ""
+        if session is None:
+            self._title.setText("No connection selected")
+            self._summary.setText("Select a saved connection from the tree.")
+            values = {key: "" for key in self._fields}
+            password_placeholder = "Not saved"
+            password_tip = "No saved connection is selected."
+        else:
+            protocol = (session.protocol or "ssh").lower()
+            self._title.setText(session.display_name())
+            self._summary.setText(f"{protocol.upper()}  ·  {session.target()}")
+            if session.group:
+                self._summary.setText(f"{self._summary.text()}  ·  {session.group}")
+            local = protocol == "local"
+            port = str(session.port or default_port_for(protocol)) if not local else ""
+            if protocol == "rdp":
+                if session.rdp_fullscreen:
+                    display = "Fullscreen"
+                elif session.rdp_fit_screen:
+                    display = "Fit to window"
+                else:
+                    display = f"{session.rdp_width} × {session.rdp_height}"
+            elif local:
+                display = "Local terminal"
+            else:
+                display = "SSH terminal"
+            values = {
+                "host": session.host if not local else "Local machine",
+                "port": port,
+                "user": session.username if not local else "Current user",
+                # Never place the saved secret itself in this read-only inspector.
+                "password": "password" if session.password and not local else "",
+                "protocol": protocol.upper(),
+                "display": display,
+            }
+            password_placeholder = "Not applicable" if local else "Prompt at connect"
+            password_tip = (
+                "A password is saved for this connection. Edit the session to change it."
+                if session.password and not local
+                else "No password is saved; authentication is handled when connecting."
+            )
+
+        for key, field in self._fields.items():
+            field.setText(values.get(key, ""))
+            field.setPlaceholderText("—")
+        self._fields["password"].setPlaceholderText(password_placeholder)
+        self._fields["password"].setToolTip(password_tip)
+        self._connect_button.setEnabled(session is not None)
+        self._edit_button.setEnabled(session is not None)
+
+    def refresh_theme(self) -> None:
+        """Refresh icons after a live palette change."""
+        self._connect_button.setIcon(icon("connect"))
+        self._edit_button.setIcon(icon("edit"))
+
+    def _connect_selected(self) -> None:
+        if self._session_id:
+            self.connectRequested.emit(self._session_id)
+
+    def _edit_selected(self) -> None:
+        if self._session_id:
+            self.editRequested.emit(self._session_id)
 
 
 class SessionTab(QWidget):
@@ -635,7 +808,20 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
             lambda: self.open_remote_monitor_for(self.monitor_bar.controller())
         )
         tl.addWidget(self.monitor_bar, 0)
-        self.main_splitter.addWidget(tabs_wrap)
+
+        # Right-side mRemoteNG-style property inspector. Nesting the work
+        # area keeps the existing left/right Connections docking behavior
+        # intact while presenting the requested three-column workbench.
+        self.content_splitter = QSplitter(Qt.Orientation.Horizontal, self)
+        self.content_splitter.setObjectName("contentSplitter")
+        self.content_splitter.setHandleWidth(4)
+        self.content_splitter.addWidget(tabs_wrap)
+        self.config_panel = ConnectionConfigPanel()
+        self.content_splitter.addWidget(self.config_panel)
+        self.content_splitter.setStretchFactor(0, 1)
+        self.content_splitter.setStretchFactor(1, 0)
+        self.content_splitter.setSizes([840, 280])
+        self.main_splitter.addWidget(self.content_splitter)
 
         self.main_splitter.setStretchFactor(0, 0)
         self.main_splitter.setStretchFactor(1, 1)
@@ -645,6 +831,9 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
 
         # Sidebar events
         self.sidebar.connectRequested.connect(self.connect_session)
+        self.sidebar.selectionChanged.connect(self._connection_selected)
+        self.config_panel.connectRequested.connect(self.connect_session)
+        self.config_panel.editRequested.connect(self.edit_session)
         self.sidebar.editRequested.connect(self.edit_session)
         self.sidebar.duplicateRequested.connect(lambda sid: (self.ctx.store.duplicate(sid), self.sidebar.reload()))
         self.sidebar.deleteRequested.connect(self._delete_session)
@@ -1060,6 +1249,9 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         sidebar = getattr(self, "sidebar", None)
         if sidebar is not None:
             sidebar.refresh_theme()
+        config_panel = getattr(self, "config_panel", None)
+        if config_panel is not None:
+            config_panel.refresh_theme()
         for btn, icon_name in getattr(self, "_themed_corner_buttons", []):
             btn.setIcon(icon(icon_name))
         tabs_grip = getattr(self, "_tabs_grip", None)
@@ -1793,6 +1985,13 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         self._update_session_status(controller)
         self._update_state_chip(controller)
         self.monitor_bar.bind(controller)
+
+    def _connection_selected(self, session_id: str) -> None:
+        """Mirror the current Connections-tree selection in the inspector."""
+        if not hasattr(self, "config_panel"):
+            return
+        session = self.ctx.store.get(session_id) if session_id else None
+        self.config_panel.set_session(session)
 
     def _refocus_current_embedded(self) -> None:
         """Give the current tab's in-app RDP desktop keyboard focus again."""

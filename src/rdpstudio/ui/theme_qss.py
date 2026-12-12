@@ -1448,6 +1448,88 @@ QWidget#sidebar[side="right"] {{
 QWidget#sidebarPanel {{
     background: transparent;
 }}
+QWidget#configPanel {{
+    background: {panel};
+    border-left: 1px solid {border};
+}}
+QWidget#configHeader {{
+    background: {panel};
+}}
+QLabel#configEyebrow {{
+    color: {fg_muted};
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+}}
+QLabel#configTitle {{
+    color: {fg};
+    font-size: 13px;
+    font-weight: 700;
+}}
+QLabel#configSummary {{
+    color: {fg_dim};
+    font-family: {ui_mono};
+    font-size: 10.5px;
+}}
+QFrame#configDivider {{
+    background: {border};
+    border: none;
+    max-height: 1px;
+    min-height: 1px;
+}}
+QWidget#configForm, QWidget#configActions {{
+    background: transparent;
+}}
+QLabel#configFieldLabel {{
+    color: {fg_muted};
+    font-size: 10.5px;
+    font-weight: 600;
+}}
+QLineEdit#configValue {{
+    background: {bg2};
+    border: 1px solid {border};
+    border-radius: 5px;
+    color: {fg};
+    font-family: {ui_mono};
+    font-size: 10.5px;
+    padding: 4px 6px;
+    min-height: 18px;
+}}
+QLineEdit#configValue:read-only {{
+    background: {bg2};
+    color: {fg_dim};
+}}
+QPushButton#configConnect {{
+    background: {accent};
+    border: 1px solid {accent_active};
+    border-radius: 5px;
+    color: {accent_text};
+    font-size: 11px;
+    font-weight: 700;
+    min-height: 24px;
+    padding: 4px 8px;
+}}
+QPushButton#configConnect:hover {{ background: {accent_hover}; }}
+QPushButton#configConnect:disabled {{
+    background: {panel3};
+    border-color: {border};
+    color: {fg_muted};
+}}
+QPushButton#configEdit {{
+    background: {panel3};
+    border: 1px solid {border_strong};
+    border-radius: 5px;
+    color: {fg};
+    font-size: 11px;
+    min-height: 24px;
+    padding: 4px 8px;
+}}
+QPushButton#configEdit:hover {{ border-color: {accent}; }}
+QPushButton#configEdit:disabled {{ color: {fg_muted}; }}
+QLabel#configHint {{
+    color: {fg_muted};
+    font-size: 10px;
+}}
 QWidget#workArea {{
     background: {bg};
     border-top-left-radius: 10px;
@@ -1679,9 +1761,9 @@ _MREMOTENG_QSS = """
 }}
 QMainWindow, QDialog {{ background: {bg}; }}
 QToolTip {{
-    background: #ffffe1;
-    color: #202020;
-    border: 1px solid #767676;
+    background: {panel2};
+    color: {fg};
+    border: 1px solid {border_strong};
     border-radius: 0px;
     padding: 3px 6px;
     font-size: 11px;
@@ -1808,6 +1890,14 @@ QComboBox QAbstractItemView::item {{ border-radius: 0px; padding: 4px 8px; }}
 QWidget#sidebar {{ background: {panel}; border-right: 1px solid {border_strong}; }}
 QWidget#sidebar[side="right"] {{ border-left: 1px solid {border_strong}; border-right: none; }}
 QWidget#sidebarPanel {{ background: {panel}; }}
+QWidget#configPanel {{ background: {panel}; border-left: 1px solid {border_strong}; }}
+QLabel#configEyebrow {{ font-size: 9px; }}
+QLabel#configTitle {{ font-size: 12px; }}
+QLabel#configSummary {{ font-size: 10px; }}
+QLineEdit#configValue {{ border-radius: 2px; padding: 3px 5px; min-height: 18px; }}
+QPushButton#configConnect, QPushButton#configEdit {{
+    border-radius: 2px; padding: 3px 7px; min-height: 22px; font-size: 10px;
+}}
 QWidget#sideHeader {{ background: {panel}; border-bottom: 1px solid {border}; }}
 QLabel#sideTitle {{ font-size: 12px; font-weight: 600; color: {fg}; }}
 QLabel#sideCount {{ background: {bg3}; border: 1px solid {border}; border-radius: 2px; color: {fg_dim}; padding: 1px 5px; }}
