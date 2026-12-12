@@ -1,4 +1,4 @@
-"""Left sidebar: MobaXterm-style Sessions panel — vertical rail + Explorer tree."""
+"""Left sidebar: saved-connection tree with classic or icon-rail navigation."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from ..core.models import Session
 from ..core.plugin import registry
 from ..core.store import SessionStore
+from . import theme
 from .theme import icon, palette, protocol_badge, toolbar_icon
 from .widgets import EmptyState
 
@@ -60,14 +61,14 @@ class SessionTree(QWidget):
         self._settings = settings
         self._filter = ""
         self._tag_filter = ""
+        self._classic_mode = False
         self.setObjectName("sidebar")
         # Buttons whose icons are re-tinted on a live theme switch
         self._themed_buttons: list[tuple[QPushButton, str]] = []
 
-        # MobaXterm layout: a vertical tab rail on the far left — collapse
-        # chevron on top, then icon + rotated-label tabs ("Sessions",
-        # "Tools") — next to a white panel holding the quick-connect box, a
-        # compact icon button row, a search box and the Explorer-style tree.
+        # Alternate MobaXterm layout: a vertical tab rail on the far left,
+        # next to the quick-connect box and Explorer-style tree. The default
+        # mRemoteNG theme hides this rail and exposes the same pages inline.
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -149,6 +150,7 @@ class SessionTree(QWidget):
 
         title = QLabel("Sessions")
         title.setObjectName("sideTitle")
+        self._side_title = title
         hl.addWidget(title)
 
         self._count_label = QLabel("")
@@ -168,9 +170,33 @@ class SessionTree(QWidget):
             self.localTerminalRequested.emit,
         )
         btn_folder = make_btn("", "folder", "New folder", self.newFolderRequested.emit)
+        self._btn_new = btn_new
+        self._btn_local = btn_local
+        self._btn_folder = btn_folder
         hl.addWidget(btn_new)
         hl.addWidget(btn_local)
         hl.addWidget(btn_folder)
+
+        # In the classic connection-manager layout the navigation rail is
+        # replaced by a compact Tools shortcut in the Connections header.
+        self._classic_tools_btn = make_btn(
+            "", "gear", "Open tools", lambda: self.rail.setCurrentIndex(1)
+        )
+        self._classic_tools_btn.setObjectName("classicTools")
+        self._classic_tools_btn.setAccessibleName("Open tools")
+        self._classic_tools_btn.setVisible(False)
+        hl.addWidget(self._classic_tools_btn)
+
+        self._classic_collapse_btn = QPushButton("«")
+        self._classic_collapse_btn.setObjectName("classicCollapse")
+        self._classic_collapse_btn.setFixedSize(22, 22)
+        self._classic_collapse_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._classic_collapse_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._classic_collapse_btn.setToolTip("Collapse the Connections panel (Ctrl+B)")
+        self._classic_collapse_btn.setAccessibleName("Collapse Connections panel")
+        self._classic_collapse_btn.clicked.connect(self.collapseRequested.emit)
+        self._classic_collapse_btn.setVisible(False)
+        hl.addWidget(self._classic_collapse_btn)
 
         # Dock grip — drag it at the left or right edge to move the whole
         # panel there; double-click flips it. (main_window wires the drag.)
@@ -200,7 +226,7 @@ class SessionTree(QWidget):
         self.side_quick.setFixedHeight(28)
         self.side_quick.setAccessibleName("Quick connect from sidebar")
         self.side_quick.setToolTip(
-            "Open user@host[:port] — port 3389 opens RDP (Enter)"
+            "Connect to [user@]host[:port] — SSH by default, port 3389 selects RDP (Enter)"
         )
         self._side_quick_action = self.side_quick.addAction(
             icon("connect"), QLineEdit.ActionPosition.LeadingPosition
@@ -300,9 +326,26 @@ class SessionTree(QWidget):
         tl = QVBoxLayout(tools)
         tl.setContentsMargins(4, 4, 4, 4)
         tl.setSpacing(4)
+        tools_header = QWidget()
+        tools_header_layout = QHBoxLayout(tools_header)
+        tools_header_layout.setContentsMargins(4, 2, 2, 2)
+        tools_header_layout.setSpacing(6)
         t_title = QLabel("Tools")
         t_title.setObjectName("sideTitle")
-        tl.addWidget(t_title)
+        self._tools_title = t_title
+        tools_header_layout.addWidget(t_title)
+        tools_header_layout.addStretch(1)
+        self._classic_connections_btn = QPushButton("Connections")
+        self._classic_connections_btn.setObjectName("classicConnections")
+        self._classic_connections_btn.setIcon(toolbar_icon("server"))
+        self._classic_connections_btn.setToolTip("Return to saved connections")
+        self._classic_connections_btn.clicked.connect(lambda: self.rail.setCurrentIndex(0))
+        self._classic_connections_btn.setVisible(False)
+        tools_header_layout.addWidget(self._classic_connections_btn)
+        self.pages.currentChanged.connect(
+            lambda index: self._classic_connections_btn.setVisible(self._classic_mode and index == 1)
+        )
+        tl.addWidget(tools_header)
         self.tools_list = QTreeWidget()
         self.tools_list.setObjectName("sessionTree")
         self.tools_list.setAccessibleName("Tools list")
@@ -339,6 +382,26 @@ class SessionTree(QWidget):
 
         self._side = "left"
         self.reload()
+        self._apply_visual_mode()
+
+    def _apply_visual_mode(self) -> None:
+        """Switch between the classic Connections pane and the icon rail."""
+        classic = theme.current_theme() == "mremoteng"
+        self._classic_mode = classic
+        self._rail_column.setVisible(not classic)
+        self._side_title.setText("Connections" if classic else "Sessions")
+        self._btn_local.setVisible(not classic)
+        self._btn_new.setFixedSize(22 if classic else 26, 22 if classic else 26)
+        self._btn_local.setFixedSize(22 if classic else 26, 22 if classic else 26)
+        self._btn_folder.setFixedSize(22 if classic else 26, 22 if classic else 26)
+        self._classic_tools_btn.setFixedSize(22 if classic else 26, 22 if classic else 26)
+        for button in (self._btn_new, self._btn_local, self._btn_folder, self._classic_tools_btn):
+            button.setIconSize(QSize(14 if classic else 15, 14 if classic else 15))
+        self._classic_tools_btn.setVisible(classic)
+        self._classic_collapse_btn.setVisible(classic)
+        self._classic_collapse_btn.setText("»" if self._side == "right" else "«")
+        self.dock_grip.setVisible(not classic)
+        self._classic_connections_btn.setVisible(classic and self.pages.currentIndex() == 1)
 
     # ------------------------------------------------------------------
     # Docking
@@ -363,6 +426,8 @@ class SessionTree(QWidget):
         # The chevron points at the edge the panel folds into.
         if hasattr(self, "collapse_btn"):
             self.collapse_btn.setText("»" if side == "right" else "«")
+        if hasattr(self, "_classic_collapse_btn"):
+            self._classic_collapse_btn.setText("»" if side == "right" else "«")
         outer = self.layout()
         if outer is not None:
             # addWidget moves an item that is already in the layout to the end
@@ -531,7 +596,8 @@ class SessionTree(QWidget):
         self._search_timer.start()
 
     def refresh_theme(self) -> None:
-        """Re-tint icons and protocol badges after a live theme switch."""
+        """Re-tint icons and update the pane layout after a theme switch."""
+        self._apply_visual_mode()
         # Rebuilding the tree re-renders the protocol badges and icons in
         # the new palette's colours.
         self.reload()
@@ -540,6 +606,7 @@ class SessionTree(QWidget):
         self.dock_grip.setIcon(icon("grip"))
         self.rail.setTabIcon(0, toolbar_icon("server"))
         self.rail.setTabIcon(1, toolbar_icon("gear"))
+        self._classic_connections_btn.setIcon(toolbar_icon("server"))
         for btn, icon_name in self._themed_buttons:
             btn.setIcon(toolbar_icon(icon_name))
         for it, icon_name in getattr(self, "_tool_items", []):

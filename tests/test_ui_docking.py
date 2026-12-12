@@ -1,8 +1,8 @@
-"""Studio Dark theme, edge zones and mouse-driven layout moves.
+"""Theme support, edge zones and mouse-driven layout moves.
 
-Covers the visual refresh and the docking interactions together:
+Covers the current mRemoteNG-inspired default and the docking interactions:
 
-* the Studio Dark default palette (with MobaXterm themes still selectable), and
+* the classic light palette (with Studio Dark and MobaXterm themes selectable), and
 * dragging the Sessions panel / session tab strip to another window edge,
   including the pure-logic hit testing behind the drop indicator.
 """
@@ -37,10 +37,10 @@ def win(ctx, qtapp):  # noqa: ARG001
     from rdpstudio.ui import theme
     from rdpstudio.ui.main_window import MainWindow
 
-    # The window re-applies the *settings'* animation pref on build, so turn
-    # it off there: the layout moves below then settle in one step instead of
-    # racing a 140 ms tween.
+    # These tests exercise the draggable rail/grips, which remain available in
+    # Studio Dark. Theme-default behavior has dedicated mRemoteNG tests below.
     ctx.settings.animations = False
+    ctx.settings.theme = "studio_dark"
     theme.apply_theme(qtapp, ctx.settings.theme, animations=False)
     window = MainWindow(ctx)
     window.resize(1280, 800)
@@ -50,28 +50,65 @@ def win(ctx, qtapp):  # noqa: ARG001
 
 
 # ----------------------------------------------------------------------
-# Studio Dark + alternate theme palettes
+# mRemoteNG default + alternate theme palettes
 # ----------------------------------------------------------------------
-def test_studio_dark_is_the_default_theme(qtapp) -> None:  # noqa: ARG001
-    """The visual refresh is the default; the MobaXterm palettes stay selectable."""
+def test_mremoteng_is_the_default_theme(qtapp) -> None:  # noqa: ARG001
+    """Fresh profiles get classic light chrome; other palettes stay selectable."""
     from rdpstudio.core.settings import DARK_THEMES, THEME_IDS, Settings
     from rdpstudio.ui import theme
 
-    assert "studio_dark" in THEME_IDS and "mobaxterm_dark" in THEME_IDS
-    assert "studio_dark" in DARK_THEMES and "mobaxterm" not in DARK_THEMES
-    assert Settings().theme == "studio_dark"
-    assert Settings.from_dict({"theme": "bogus"}).theme == "studio_dark"
-    theme.apply_theme(qtapp, "studio_dark", animations=False)
-    assert theme.current_theme() == "studio_dark"
+    assert "mremoteng" in THEME_IDS and "studio_dark" in THEME_IDS
+    assert "studio_dark" in DARK_THEMES and "mremoteng" not in DARK_THEMES
+    assert Settings().theme == "mremoteng"
+    assert Settings.from_dict({"theme": "bogus"}).theme == "mremoteng"
+    theme.apply_theme(qtapp, "mremoteng", animations=False)
+    assert theme.current_theme() == "mremoteng"
+
+    classic = theme.PALETTE["mremoteng"]
+    assert len(classic) == 30  # same key set as every other palette (QSS format)
+    assert classic["bg"] == "#f0f0f0"
+    assert classic["accent"] == "#0072c6"
+    qss = qtapp.styleSheet()
+    assert "mRemoteNG-inspired desktop chrome" in qss
+    assert "QTreeView#sessionTree" in qss
+    assert "QTabBar::tab:selected" in qss
 
     studio = theme.PALETTE["studio_dark"]
-    assert len(studio) == 30  # same key set as every other palette (QSS format)
     assert studio["bg"] == "#0d141b"
     assert studio["accent"] == "#4dd6bd"
 
-    classic = theme.PALETTE["mobaxterm_dark"]
-    assert classic["bg"] == "#1c1c1f"  # legacy MobaXterm remains intact
-    assert classic["accent"] == "#1670c6"
+    legacy = theme.PALETTE["mobaxterm_dark"]
+    assert legacy["bg"] == "#1c1c1f"  # legacy MobaXterm remains intact
+    assert legacy["accent"] == "#1670c6"
+
+
+def test_mremoteng_sidebar_uses_a_classic_connections_pane(home, qtapp) -> None:  # noqa: ARG001
+    from rdpstudio.core.store import SessionStore
+    from rdpstudio.ui import theme
+    from rdpstudio.ui.sidebar import SessionTree
+
+    theme.apply_theme(qtapp, "mremoteng", animations=False)
+    sidebar = SessionTree(SessionStore(home / "sessions.json"))
+    assert sidebar._classic_mode
+    assert sidebar._rail_column.isHidden()
+    assert sidebar._side_title.text() == "Connections"
+    assert not sidebar._classic_tools_btn.isHidden()
+
+    sidebar._classic_tools_btn.click()
+    assert sidebar.pages.currentIndex() == 1
+    assert not sidebar._classic_connections_btn.isHidden()
+    sidebar._classic_connections_btn.click()
+    assert sidebar.pages.currentIndex() == 0
+    assert sidebar._side_title.text() == "Connections"
+
+    sidebar.set_side("right")
+    assert sidebar._classic_collapse_btn.text() == "»"
+    theme.apply_theme(qtapp, "studio_dark", animations=False)
+    sidebar.refresh_theme()
+    assert not sidebar._classic_mode
+    assert not sidebar._rail_column.isHidden()
+    assert sidebar._side_title.text() == "Sessions"
+    sidebar.close()
 
 
 def test_dark_chrome_renders_dark_not_light(qtapp) -> None:  # noqa: ARG001
@@ -133,7 +170,7 @@ def test_theme_cards_cover_every_theme(qtapp) -> None:  # noqa: ARG001
     from rdpstudio.core.settings import THEME_CHOICES, THEME_IDS
     from rdpstudio.ui.settings_dialog import _ThemeCard
 
-    assert len(THEME_CHOICES) == len(THEME_IDS) == 7
+    assert len(THEME_CHOICES) == len(THEME_IDS) == 8
     for tid, label in THEME_CHOICES:
         card = _ThemeCard(tid, label, selected=False)
         assert card.theme_id == tid

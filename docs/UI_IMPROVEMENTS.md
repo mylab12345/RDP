@@ -1,5 +1,24 @@
 # UI improvement plan — current trends, zero core impact
 
+## Round 12 — mRemoteNG-inspired connection manager (2026-12)
+
+The default chrome now follows a compact, familiar desktop connection-manager
+layout: a left Connections tree, flat toolbar and menu, rectangular selection
+states, and document-style workspace tabs. The icon rail is replaced by a
+small in-pane Tools switcher in this theme; the existing rail remains available
+in the Studio and MobaXterm themes. This is a presentation-only change: saved
+sessions, the `:3389` RDP quick-connect rule, SSH defaults, credential handling,
+and protocol controllers are unchanged. Both protocols use the same tab and
+connection-tree flow.
+
+| Area | Change |
+|---|---|
+| **Default theme** | Added the light `mremoteng` palette and selected it for new profiles; `studio_dark` and all previous palettes remain available. |
+| **Classic chrome** | Flattened the menu, command bar, connection tree, tabs, session controls, status bar, and dashboard surfaces with a square Windows-style visual scale. |
+| **Connections pane** | The default theme hides the vertical rail, labels the saved-session tree **Connections**, and exposes Tools / Connections navigation and a collapse control in the pane. |
+| **SSH and RDP parity** | Both protocols retain their own controller and content surface inside the same tabbed workspace; SSH keeps its terminal and file/tunnel actions, while RDP keeps its desktop surface. Quick Connect remains SSH by default and selects RDP on port 3389. |
+| **Validation** | Added coverage for the mRemoteNG palette, compact pane navigation, and the unchanged SSH/RDP quick-connect routing. |
+
 ## Round 11 — Studio Workbench overhaul, updated icon set & dialog modernization (2026-10)
 
 A comprehensive UI/UX pass that modernizes every primary surface, replaces the
@@ -23,7 +42,7 @@ session, persistence, or connection-flow behavior changed.
 
 | Area | Change |
 |---|---|
-| **New default palette** | Added **Studio Dark** (`studio_dark`): deep blue-green slate surfaces, softened borders, a mint accent, semantic state colors, and coordinated icon tints. It is dark-classified for terminal appearance. MobaXterm Dark and light remain selectable; old settings and unknown theme IDs still coerce safely. |
+| **Studio Dark palette** | Added **Studio Dark** (`studio_dark`): deep blue-green slate surfaces, softened borders, a mint accent, semantic state colors, and coordinated icon tints. It remains available as a selectable dark theme; the later mRemoteNG-inspired connection-manager palette is now the default for new profiles. |
 | **Compact command bar** | Replaced the tall icon-over-label toolbar with small icons beside their labels, trimmed vertical chrome, and preserved the existing shortcuts/actions, quick-connect parser, label toggle, and accessible names. |
 | **Workspace surfaces** | Refined the menu strip, active session tabs, dashboard quick-connect field, launcher tiles, and sidebar/tree contrast into one layered slate system. The empty dashboard is now an open canvas rather than a framed card. Existing docking, session tabs, focus rings, reduced-motion behavior, and compact density remain intact. |
 | **Validation** | Palette contrast and all existing visual contracts are checked alongside the UI test suite. The former MobaXterm palettes are unchanged. |
