@@ -125,6 +125,7 @@ class SessionTree(QWidget):
         page = QWidget()
         page.setObjectName("sidebarPanel")
         layout = QVBoxLayout(page)
+        self._page_layout = layout
         layout.setContentsMargins(6, 6, 6, 6)
         layout.setSpacing(6)
 
@@ -142,12 +143,15 @@ class SessionTree(QWidget):
             b.setIconSize(QSize(15, 15))
             return b
 
-        # Header — title + count, then a quiet action cluster and the grip
+        # Panel title and dock controls. In the classic theme, actions move to
+        # their own compact row beneath the blue Connections caption.
         header = QWidget()
         header.setObjectName("sideHeader")
+        self._side_header = header
         hl = QHBoxLayout(header)
         hl.setContentsMargins(4, 2, 2, 2)
-        hl.setSpacing(6)
+        hl.setSpacing(4)
+        self._header_layout = hl
 
         title = QLabel("Sessions")
         title.setObjectName("sideTitle")
@@ -158,11 +162,9 @@ class SessionTree(QWidget):
         self._count_label.setObjectName("sideCount")
         self._count_label.setToolTip("Number of saved sessions")
         hl.addWidget(self._count_label)
-
         hl.addStretch(1)
 
         btn_new = make_btn("", "plus", "New session (Ctrl+N)", self.newSessionRequested.emit, primary=True)
-        # The one accented affordance in the panel header.
         btn_new.setObjectName("sideNew")
         btn_local = make_btn(
             "",
@@ -174,12 +176,8 @@ class SessionTree(QWidget):
         self._btn_new = btn_new
         self._btn_local = btn_local
         self._btn_folder = btn_folder
-        hl.addWidget(btn_new)
-        hl.addWidget(btn_local)
-        hl.addWidget(btn_folder)
+        self._action_buttons = [btn_new, btn_local, btn_folder]
 
-        # In the classic connection-manager layout the navigation rail is
-        # replaced by a compact Tools shortcut in the Connections header.
         self._classic_tools_btn = make_btn(
             "", "gear", "Open tools", lambda: self.rail.setCurrentIndex(1)
         )
@@ -188,19 +186,17 @@ class SessionTree(QWidget):
         self._classic_tools_btn.setVisible(False)
         hl.addWidget(self._classic_tools_btn)
 
-        self._classic_collapse_btn = QPushButton("«")
+        self._classic_collapse_btn = QPushButton("×")
         self._classic_collapse_btn.setObjectName("classicCollapse")
         self._classic_collapse_btn.setFixedSize(22, 22)
         self._classic_collapse_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._classic_collapse_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._classic_collapse_btn.setToolTip("Collapse the Connections panel (Ctrl+B)")
-        self._classic_collapse_btn.setAccessibleName("Collapse Connections panel")
+        self._classic_collapse_btn.setToolTip("Close the Connections panel (Ctrl+B to reopen)")
+        self._classic_collapse_btn.setAccessibleName("Close Connections panel")
         self._classic_collapse_btn.clicked.connect(self.collapseRequested.emit)
         self._classic_collapse_btn.setVisible(False)
         hl.addWidget(self._classic_collapse_btn)
 
-        # Dock grip — drag it at the left or right edge to move the whole
-        # panel there; double-click flips it. (main_window wires the drag.)
         self.dock_grip = QPushButton()
         self.dock_grip.setObjectName("dockGrip")
         self.dock_grip.setProperty("iconOnly", True)
@@ -211,12 +207,23 @@ class SessionTree(QWidget):
         self.dock_grip.setCursor(Qt.CursorShape.OpenHandCursor)
         self.dock_grip.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.dock_grip.setToolTip(
-            "Drag to move the Sessions panel to the left or right edge\n"
+            "Drag to move the Connections panel to the left or right edge\n"
             "Double-click to move it to the other side (Ctrl+Shift+B)"
         )
         self.dock_grip.installEventFilter(self)
         hl.addWidget(self.dock_grip)
         layout.addWidget(header)
+
+        self._action_row = QWidget(page)
+        self._action_row.setObjectName("sideActions")
+        action_layout = QHBoxLayout(self._action_row)
+        action_layout.setContentsMargins(2, 1, 2, 1)
+        action_layout.setSpacing(2)
+        self._action_layout = action_layout
+        for button in self._action_buttons:
+            action_layout.addWidget(button)
+        action_layout.addStretch(1)
+        layout.addWidget(self._action_row)
 
         # Quick connect — top-of-panel box: type user@host[:port] and hit Enter.
         self.side_quick = QLineEdit()
@@ -227,7 +234,7 @@ class SessionTree(QWidget):
         self.side_quick.setFixedHeight(28)
         self.side_quick.setAccessibleName("Quick connect from sidebar")
         self.side_quick.setToolTip(
-            "Connect to [user@]host[:port] — SSH by default, port 3389 selects RDP (Enter)"
+            "Connect to [user@]host[:port] — Auto routes SSH/RDP; use the toolbar selector to force a protocol (Enter)"
         )
         self._side_quick_action = self.side_quick.addAction(
             icon("connect"), QLineEdit.ActionPosition.LeadingPosition
@@ -268,6 +275,7 @@ class SessionTree(QWidget):
         self.tag_filter.setAccessibleName("Filter sessions by tag")
         self.tag_filter.currentIndexChanged.connect(self._on_tag_filter)
         bl.addWidget(self.tag_filter)
+        self._filter_wrap = bar_wrap
         layout.addWidget(bar_wrap)
 
         # Debounce typing
@@ -288,7 +296,7 @@ class SessionTree(QWidget):
         self.tree.setIconSize(QSize(16, 16))
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._context_menu)
-        self.tree.itemDoubleClicked.connect(self._double_clicked)
+        self.tree.itemActivated.connect(self._double_clicked)
         self.tree.currentItemChanged.connect(self._current_item_changed)
         self.tree.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         layout.addWidget(self.tree, 1)
@@ -390,8 +398,11 @@ class SessionTree(QWidget):
         """Switch between the classic Connections pane and the icon rail."""
         classic = theme.current_theme() == "mremoteng"
         self._classic_mode = classic
+        self.setProperty("classic", classic)
         self._rail_column.setVisible(not classic)
+        self._side_header.setProperty("classic", classic)
         self._side_title.setText("Connections" if classic else "Sessions")
+        self._count_label.setVisible(bool(self.store.sessions()) and not classic)
         self._btn_local.setVisible(not classic)
         self._btn_new.setFixedSize(22 if classic else 26, 22 if classic else 26)
         self._btn_local.setFixedSize(22 if classic else 26, 22 if classic else 26)
@@ -399,11 +410,38 @@ class SessionTree(QWidget):
         self._classic_tools_btn.setFixedSize(22 if classic else 26, 22 if classic else 26)
         for button in (self._btn_new, self._btn_local, self._btn_folder, self._classic_tools_btn):
             button.setIconSize(QSize(14 if classic else 15, 14 if classic else 15))
+        if classic:
+            for button in self._action_buttons:
+                if self._action_layout.indexOf(button) < 0:
+                    self._header_layout.removeWidget(button)
+                    self._action_layout.insertWidget(self._action_layout.count() - 1, button)
+            self._action_row.setVisible(True)
+            self._page_layout.removeWidget(self._filter_wrap)
+            self._page_layout.insertWidget(self._page_layout.indexOf(self._hint), self._filter_wrap)
+        else:
+            if self._header_layout.indexOf(self._btn_new) < 0:
+                for button in self._action_buttons:
+                    self._action_layout.removeWidget(button)
+                index = self._header_layout.indexOf(self._classic_tools_btn)
+                for offset, button in enumerate(self._action_buttons):
+                    self._header_layout.insertWidget(index + offset, button)
+            self._action_row.setVisible(False)
+            self._page_layout.removeWidget(self._filter_wrap)
+            self._page_layout.insertWidget(self._page_layout.indexOf(self.tree), self._filter_wrap)
+        self.side_quick.setVisible(not classic)
+        self._hint.setVisible(not classic)
+        self.search.setPlaceholderText("Search" if classic else "Find a session…")
+        self.tag_filter.setVisible(bool(self.tag_filter.count() > 1) and not classic)
         self._classic_tools_btn.setVisible(classic)
         self._classic_collapse_btn.setVisible(classic)
-        self._classic_collapse_btn.setText("»" if self._side == "right" else "«")
-        self.dock_grip.setVisible(not classic)
+        self._classic_collapse_btn.setText("×")
+        self.dock_grip.setVisible(True)
         self._classic_connections_btn.setVisible(classic and self.pages.currentIndex() == 1)
+        for widget in (self, self._side_header, self._action_row):
+            style = widget.style()
+            style.unpolish(widget)
+            style.polish(widget)
+            widget.update()
 
     # ------------------------------------------------------------------
     # Docking
@@ -429,7 +467,7 @@ class SessionTree(QWidget):
         if hasattr(self, "collapse_btn"):
             self.collapse_btn.setText("»" if side == "right" else "«")
         if hasattr(self, "_classic_collapse_btn"):
-            self._classic_collapse_btn.setText("»" if side == "right" else "«")
+            self._classic_collapse_btn.setText("×")
         outer = self.layout()
         if outer is not None:
             # addWidget moves an item that is already in the layout to the end
@@ -469,7 +507,7 @@ class SessionTree(QWidget):
 
         # Count badge — styled by the global QSS (#sideCount)
         self._count_label.setText(str(total) if total else "")
-        self._count_label.setVisible(bool(total))
+        self._count_label.setVisible(bool(total) and not self._classic_mode)
 
         if self._tag_filter:
             sessions = [s for s in sessions if self._tag_filter in set(s.tags)]
@@ -571,7 +609,7 @@ class SessionTree(QWidget):
                 self._tag_filter = ""
                 idx = 0
             self.tag_filter.setCurrentIndex(idx)
-            self.tag_filter.setVisible(bool(tags))
+            self.tag_filter.setVisible(bool(tags) and not self._classic_mode)
         finally:
             self.tag_filter.blockSignals(blocker)
 

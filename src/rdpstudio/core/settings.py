@@ -22,12 +22,12 @@ from .persistence import (
     state_fingerprint,
 )
 
-# Theme ids accepted in settings.json. The default is a compact, dark
-# connection-manager chrome inspired by mRemoteNG; Studio Dark and MobaXterm
+# Theme ids accepted in settings.json. The default is a compact, light
+# connection-manager chrome modeled on mRemoteNG; Studio Dark and MobaXterm
 # palettes remain selectable. Unknown ids fall back to DEFAULT_THEME on load,
 # so removing a theme never breaks configs.
 THEME_CHOICES: tuple[tuple[str, str], ...] = (
-    ("mremoteng", "mRemoteNG — compact dark connection manager (default)"),
+    ("mremoteng", "mRemoteNG — classic light connection manager (default)"),
     ("studio_dark", "Studio Dark — deep slate · mint accent"),
     ("mobaxterm_dark", "MobaXterm Dark — charcoal chrome · Windows blue"),
     ("mobaxterm", "MobaXterm — light gray chrome · Windows blue"),
@@ -37,7 +37,7 @@ THEME_CHOICES: tuple[tuple[str, str], ...] = (
     ("contrast", "High contrast — pure black & white · accessibility"),
 )
 THEME_IDS = {tid for tid, _ in THEME_CHOICES}
-DARK_THEMES = {"mremoteng", "studio_dark", "mobaxterm_dark", "midnight", "dracula", "ocean", "contrast"}
+DARK_THEMES = {"studio_dark", "mobaxterm_dark", "midnight", "dracula", "ocean", "contrast"}
 # Fallback for a missing/unknown theme id (hand-edited or older settings.json).
 DEFAULT_THEME = "mremoteng"
 _SETTINGS_FORMAT = 2

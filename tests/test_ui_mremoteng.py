@@ -1,4 +1,4 @@
-"""Regression coverage for the dark mRemoteNG-style connection manager."""
+"""Regression coverage for the classic mRemoteNG-style connection manager."""
 
 from __future__ import annotations
 
@@ -19,11 +19,12 @@ def test_default_workbench_quick_connect_keeps_ssh_and_rdp_routes(home, qtapp) -
 
     settings = Settings()
     settings.animations = False
+    bus = EventBus()
     ctx = SessionContext(
         settings=settings,
         store=SessionStore(home / "sessions.json"),
         vault=CredentialVault(home / "vault.bin"),
-        bus=EventBus(),
+        bus=bus,
         prompter=HeadlessPromptProvider(),
     )
     theme.apply_theme(qtapp, settings.theme, animations=False)
@@ -32,12 +33,29 @@ def test_default_workbench_quick_connect_keeps_ssh_and_rdp_routes(home, qtapp) -
     win.open_session = opened.append
 
     assert settings.theme == "mremoteng"
-    assert theme.is_dark_theme(settings.theme)
+    assert not theme.is_dark_theme(settings.theme)
     assert win.sidebar._classic_mode
     assert win.sidebar._side_title.text() == "Connections"
     assert win.main_splitter.count() == 2
-    assert win.content_splitter.count() == 2
-    assert win.content_splitter.widget(1) is win.config_panel
+    assert win.main_splitter.widget(0) is win.sidebar_dock
+    assert win.sidebar_splitter.count() == 2
+    assert win.sidebar_splitter.widget(0) is win.sidebar
+    assert win.sidebar_splitter.widget(1) is win.config_panel
+    assert win.content_splitter.count() == 1
+    assert win.config_panel._classic_mode
+    assert win._blank_workspace.isHidden() is False
+    assert win._empty.isHidden()
+    assert win.sidebar.side_quick.isHidden()
+    assert win._toolbar.property("classic") is True
+    assert win._quick_wrap.property("classic") is True
+    assert win._quick_label.text() == "Connect:"
+    assert win._quick_protocol.currentData() == "auto"
+    assert not win._quick_protocol.isHidden()
+    assert not win.notifications_dock.isHidden()
+    assert win.statusBar().isHidden()
+    assert [action.text().replace("&", "") for action in win.menuBar().actions()] == [
+        "File", "View", "Tools", "Help"
+    ]
 
     win.quick.setText("ops@linux.example")
     win.quick_connect()
@@ -50,20 +68,72 @@ def test_default_workbench_quick_connect_keeps_ssh_and_rdp_routes(home, qtapp) -
     ]
     assert len(ctx.store.sessions()) == 2
 
-    first = ctx.store.sessions()[0]
+    first = next(session for session in ctx.store.sessions() if session.username == "ops")
     item = win.sidebar._items_by_id[first.id]
     win.sidebar.tree.setCurrentItem(item)
     assert win.config_panel._session_id == first.id
+    assert win.config_panel._fields["name"].text() == first.display_name()
     assert win.config_panel._fields["protocol"].text() == first.protocol.upper()
     assert win.config_panel._fields["host"].text() == first.host
     assert win.config_panel._fields["port"].text() == str(first.port)
 
-    # The tree double-click path reaches open_session (which creates a fresh
-    # tab); stubbing it keeps the regression independent of live transports.
+    # The tree activation and inspector Connect paths both open a fresh tab.
     win.sidebar._double_clicked(item, 0)
     assert opened[-1].id == first.id
     win.config_panel._connect_button.click()
     assert opened[-1].id == first.id
+
+    # The optional protocol selector changes only explicit selections; Auto
+    # above continues to preserve the existing :3389 routing rule.
+    win._quick_protocol.setCurrentIndex(win._quick_protocol.findData("rdp"))
+    win.quick.setText("jump@rdp.example")
+    win.quick_connect()
+    assert (opened[-1].protocol, opened[-1].port, opened[-1].username) == (
+        "rdp", 3389, "jump"
+    )
+    win._quick_protocol.setCurrentIndex(win._quick_protocol.findData("ssh"))
+    win.quick.setText("ops@ssh.example:3389")
+    win.quick_connect()
+    assert (opened[-1].protocol, opened[-1].port, opened[-1].username) == (
+        "ssh", 3389, "ops"
+    )
+
+    # Notifications accept only safe connection metadata, never secrets.
+    bus.publish(
+        "session/connected",
+        {
+            "protocol": "ssh",
+            "host": "linux.example",
+            "username": "ops",
+            "password": "never display this",
+        },
+    )
+    qtapp.processEvents()
+    assert win._notifications_list.count() == 1
+    notification = win._notifications_list.item(0).text()
+    assert "ops@linux.example" in notification
+    assert "never display this" not in notification
+
+    # Switching themes moves the inspector back to the right and restores the
+    # existing welcome/rail presentation without losing the classic layout.
+    theme.apply_theme(qtapp, "studio_dark", animations=False)
+    assert not win.sidebar._classic_mode
+    assert win._toolbar.property("classic") is False
+    assert win._quick_wrap.property("classic") is False
+    assert win._quick_protocol.isHidden()
+    assert win.sidebar_splitter.count() == 1
+    assert win.content_splitter.count() == 2
+    assert win.content_splitter.widget(1) is win.config_panel
+    assert not win._empty.isHidden()
+    assert win.notifications_dock.isHidden()
+    assert not win.statusBar().isHidden()
+
+    theme.apply_theme(qtapp, "mremoteng", animations=False)
+    assert win.sidebar._classic_mode
+    assert win._toolbar.property("classic") is True
+    assert win._quick_protocol.isHidden() is False
+    assert win.sidebar_splitter.count() == 2
+    assert win.content_splitter.count() == 1
 
     win.close()
     qtapp.processEvents()
