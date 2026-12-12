@@ -188,7 +188,7 @@ def test_settings_coerce_enums_and_floats():
             "geometry": "wide",
         }
     )
-    assert s.theme == "mremoteng"  # classic connection-manager default
+    assert s.theme == "mremoteng"  # dark classic connection-manager default
     assert s.host_key_policy == "accept-new"
     assert s.rdp_client == "auto"
     assert s.cursor_style == "block"

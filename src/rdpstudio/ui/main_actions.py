@@ -523,7 +523,7 @@ class MainActionsMixin:
         self._close_all_btn.setVisible(False)
         style_action(self._close_all_btn, "tbIcon")
 
-        self.addToolBar(bar)
+        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, bar)
         self._apply_ui_prefs()
 
     # ------------------------------------------------------------------

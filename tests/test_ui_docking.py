@@ -1,8 +1,8 @@
 """Theme support, edge zones and mouse-driven layout moves.
 
-Covers the current mRemoteNG-inspired default and the docking interactions:
+Covers the current dark mRemoteNG-inspired default and docking interactions:
 
-* the classic light palette (with Studio Dark and MobaXterm themes selectable), and
+* the compact charcoal palette (with Studio Dark and MobaXterm themes selectable), and
 * dragging the Sessions panel / session tab strip to another window edge,
   including the pure-logic hit testing behind the drop indicator.
 """
@@ -53,12 +53,12 @@ def win(ctx, qtapp):  # noqa: ARG001
 # mRemoteNG default + alternate theme palettes
 # ----------------------------------------------------------------------
 def test_mremoteng_is_the_default_theme(qtapp) -> None:  # noqa: ARG001
-    """Fresh profiles get classic light chrome; other palettes stay selectable."""
+    """Fresh profiles get dark classic chrome; other palettes stay selectable."""
     from rdpstudio.core.settings import DARK_THEMES, THEME_IDS, Settings
     from rdpstudio.ui import theme
 
     assert "mremoteng" in THEME_IDS and "studio_dark" in THEME_IDS
-    assert "studio_dark" in DARK_THEMES and "mremoteng" not in DARK_THEMES
+    assert "studio_dark" in DARK_THEMES and "mremoteng" in DARK_THEMES
     assert Settings().theme == "mremoteng"
     assert Settings.from_dict({"theme": "bogus"}).theme == "mremoteng"
     theme.apply_theme(qtapp, "mremoteng", animations=False)
@@ -66,12 +66,13 @@ def test_mremoteng_is_the_default_theme(qtapp) -> None:  # noqa: ARG001
 
     classic = theme.PALETTE["mremoteng"]
     assert len(classic) == 30  # same key set as every other palette (QSS format)
-    assert classic["bg"] == "#f0f0f0"
+    assert classic["bg"] == "#191b1f"
     assert classic["accent"] == "#0072c6"
     qss = qtapp.styleSheet()
     assert "mRemoteNG-inspired desktop chrome" in qss
     assert "QTreeView#sessionTree" in qss
     assert "QTabBar::tab:selected" in qss
+    assert "QWidget#configPanel" in qss
 
     studio = theme.PALETTE["studio_dark"]
     assert studio["bg"] == "#0d141b"
