@@ -178,6 +178,21 @@ def test_density_switches_compact_qss(qtapp) -> None:  # noqa: ARG001
     theme.apply_theme(qtapp, "midnight", density="comfortable", animations=False)
 
 
+def test_mobaxterm_palettes_use_compact_connection_manager_chrome(qtapp) -> None:  # noqa: ARG001
+    from rdpstudio.ui import theme
+
+    for theme_id in ("mobaxterm", "mobaxterm_dark"):
+        theme.apply_theme(qtapp, theme_id, density="comfortable", animations=False)
+        qss = qtapp.styleSheet()
+        assert "mRemoteNG-inspired desktop chrome" in qss
+        assert "QToolBar#moxaToolbar" in qss
+        assert "QTreeView#sessionTree::item" in qss
+        assert theme.palette()["accent"] in qss
+
+    theme.apply_theme(qtapp, "studio_dark", density="comfortable", animations=False)
+    assert "mRemoteNG-inspired desktop chrome" not in qtapp.styleSheet()
+
+
 def test_custom_accent_color_overrides_theme_at_runtime(qtapp) -> None:  # noqa: ARG001
     from rdpstudio.ui import theme
 

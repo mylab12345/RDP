@@ -1749,10 +1749,9 @@ QLabel#dashVersion {{ padding: 2px 8px; }}
 QWidget#dashTile {{ border-radius: 10px; }}
 """
 
-# A classic connection-manager skin for users who prefer mRemoteNG's compact
-# Windows desktop vocabulary over the rounded Studio/MobaXterm workbench.
-# This is appended only for the mremoteng palette so every other theme keeps
-# its existing geometry and component treatment.
+# A compact Windows connection-manager skin shared by mRemoteNG and the
+# MobaXterm palettes. Palette tokens still supply all colors; this overlay
+# supplies the denser spacing, flatter controls, and classic desktop geometry.
 _MREMOTENG_QSS = """
 /* ================= mRemoteNG-inspired desktop chrome ================= */
 * {{
