@@ -282,7 +282,7 @@ class SettingsDialog(QDialog):
         scroll, lay = _make_scroll_page()
         tabs.addTab(scroll, "  General  ")
 
-        # -- single-row Classic / Modern selector --
+        # -- single-row workbench theme selector --
         grp, grp_lay = _make_group("Theme", pal)
         grp_lay.setContentsMargins(10, 8, 10, 8)
         grp_lay.setSpacing(4)
@@ -291,10 +291,13 @@ class SettingsDialog(QDialog):
         theme_row.setContentsMargins(0, 0, 0, 0)
         theme_row.setSpacing(8)
         self.theme_mode = QComboBox()
-        self.theme_mode.setFixedWidth(156)
+        self.theme_mode.setFixedWidth(176)
         self.theme_mode.setMinimumHeight(26)
         self.theme_mode.setAccessibleName("Workbench theme")
-        self.theme_mode.setToolTip("Choose the compact Classic or Modern workbench")
+        self.theme_mode.setToolTip(
+            "Classic: light mRemoteNG; Compact: dark charcoal mRemoteNG; "
+            "Modern: Studio Dark. SSH follows host colors."
+        )
         for tid, label in THEME_CHOICES:
             index = self.theme_mode.count()
             self.theme_mode.addItem(label.split("—", 1)[0].strip(), tid)
@@ -303,7 +306,7 @@ class SettingsDialog(QDialog):
         self.theme_mode.activated.connect(self._on_theme_mode_selected)
         theme_row.addWidget(self.theme_mode)
         hint = _make_hint(
-            "Classic: light mRemoteNG. Modern: dark Studio; SSH follows host colors.",
+            "Classic: light · Compact: dark · Modern: Studio Dark",
             pal,
         )
         hint.setWordWrap(False)

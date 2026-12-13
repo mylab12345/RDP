@@ -130,7 +130,7 @@ class MainActionsMixin:
         self._act_notifications.setChecked(
             bool(
                 self.ctx.settings.geometry.get(
-                    "notifications_visible", self.ctx.settings.theme == "mremoteng"
+                    "notifications_visible", theme.is_classic_theme(self.ctx.settings.theme)
                 )
             )
         )
@@ -641,7 +641,7 @@ class MainActionsMixin:
         bar = getattr(self, "_toolbar", None)
         if bar is None:
             return
-        if theme.current_theme() == "mremoteng":
+        if theme.is_classic_theme():
             self._apply_classic_toolbar()
             return
         for widget in (bar, self._quick_wrap):

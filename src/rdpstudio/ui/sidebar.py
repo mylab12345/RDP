@@ -396,7 +396,7 @@ class SessionTree(QWidget):
 
     def _apply_visual_mode(self) -> None:
         """Switch between the classic Connections pane and the icon rail."""
-        classic = theme.current_theme() == "mremoteng"
+        classic = theme.is_classic_theme()
         self._classic_mode = classic
         self.setProperty("classic", classic)
         self._rail_column.setVisible(not classic)

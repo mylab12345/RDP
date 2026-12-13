@@ -22,12 +22,13 @@ from .persistence import (
     state_fingerprint,
 )
 
-# Keep the user-facing theme choice focused on the two workbench modes.
-# The other palette ids remain accepted so existing settings files keep their
-# current appearance until the user chooses Classic or Modern.
+# Keep the visible theme choices focused on the three workbench appearances.
+# Legacy palette ids remain accepted so existing settings files keep their
+# current appearance until the user chooses one of these themes.
 THEME_CHOICES: tuple[tuple[str, str], ...] = (
-    ("mremoteng", "Classic — mRemoteNG (default)"),
+    ("mremoteng", "Classic — mRemoteNG light workspace (default)"),
     ("studio_dark", "Modern — Studio Dark"),
+    ("mremoteng_compact", "mRemoteNG Compact — dark classic workspace"),
 )
 _LEGACY_THEME_IDS = {
     "mobaxterm_dark",
@@ -38,13 +39,21 @@ _LEGACY_THEME_IDS = {
     "contrast",
 }
 THEME_IDS = {tid for tid, _ in THEME_CHOICES} | _LEGACY_THEME_IDS
-DARK_THEMES = {"studio_dark", "mobaxterm_dark", "midnight", "dracula", "ocean", "contrast"}
+DARK_THEMES = {
+    "studio_dark",
+    "mremoteng_compact",
+    "mobaxterm_dark",
+    "midnight",
+    "dracula",
+    "ocean",
+    "contrast",
+}
 # Fallback for a missing/unknown theme id (hand-edited or older settings.json).
 DEFAULT_THEME = "mremoteng"
 
 
 def visible_theme_id(theme_id: str) -> str:
-    """Map a saved legacy palette to its closest visible Classic/Modern mode."""
+    """Map a saved legacy palette to the closest visible theme choice."""
     visible_ids = {tid for tid, _ in THEME_CHOICES}
     if theme_id in visible_ids:
         return theme_id

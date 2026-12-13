@@ -135,5 +135,19 @@ def test_default_workbench_quick_connect_keeps_ssh_and_rdp_routes(home, qtapp) -
     assert win.sidebar_splitter.count() == 2
     assert win.content_splitter.count() == 1
 
+    # The dark mRemoteNG Compact option changes the palette without losing the
+    # compact Connections / Config workspace or its dense classic chrome.
+    theme.apply_theme(qtapp, "mremoteng_compact", animations=False)
+    assert theme.current_theme() == "mremoteng_compact"
+    assert theme.is_dark_theme()
+    assert theme.is_classic_theme()
+    assert theme.palette()["bg"] == "#191b1f"
+    assert win.sidebar._classic_mode
+    assert win.config_panel._classic_mode
+    assert win.sidebar_splitter.count() == 2
+    assert win.content_splitter.count() == 1
+    assert win._toolbar.property("classic") is True
+    assert "mRemoteNG-inspired desktop chrome" in qtapp.styleSheet()
+
     win.close()
     qtapp.processEvents()

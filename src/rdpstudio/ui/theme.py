@@ -2,9 +2,10 @@
 
 The default chrome is a compact, light connection manager with a left
 Connections tree, a Config inspector below it, a blank tabbed workspace, and a
-bottom Notifications dock. Studio Dark, MobaXterm, Midnight, Dracula, Ocean,
-and high-contrast palettes remain available in View → Theme; every palette
-shares the same protocol-aware session widgets and interaction paths.
+bottom Notifications dock. mRemoteNG Compact keeps that pane layout in a dark
+charcoal/blue palette; Studio Dark and legacy palettes remain available too.
+Every palette shares the same protocol-aware session widgets and interaction
+paths.
 
 No bundled fonts or extra resources — only system fonts and SVG icons.
 """
@@ -38,6 +39,11 @@ def is_dark_theme(name: str | None) -> bool:
     from ..core.settings import DARK_THEMES
 
     return (name or _current_theme) in DARK_THEMES
+
+
+def is_classic_theme(name: str | None = None) -> bool:
+    """Whether a palette uses the compact Classic pane topology."""
+    return (name or _current_theme) in {"mremoteng", "mremoteng_compact"}
 
 
 _icon_cache: dict[str, QIcon] = {}
@@ -691,9 +697,9 @@ def apply_theme(
     qss = _QSS.format(**fmt)
     if _density == "compact":
         qss += _QSS_COMPACT.format(**fmt)
-    if _current_theme in {"mremoteng", "mobaxterm", "mobaxterm_dark"}:
-        # Keep the selected palette, but use the compact Windows connection-
-        # manager geometry for both MobaXterm variants as well as mRemoteNG.
+    if _current_theme in {"mremoteng", "mremoteng_compact", "mobaxterm", "mobaxterm_dark"}:
+        # Preserve selected colours while applying dense connection-manager
+        # geometry to mRemoteNG and the legacy MobaXterm themes.
         qss += _MREMOTENG_QSS.format(**fmt)
     try:
         import gc
