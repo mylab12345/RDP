@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added — mRemoteNG Compact theme (2026-12)
+- Added a dark charcoal palette with the compact mRemoteNG Connections/Config
+  workspace, alongside the existing light Classic and Modern (Studio Dark)
+  themes. The Settings selector remains a single compact row.
+
 ### Security — hardening pass (2026-10-24)
 - **Dependency floors raised** to exclude every advisory known at this date:
   `paramiko>=5.0.0` (CVE-2026-44405 / GHSA-r374-rxx8-8654 SHA-1 RSA

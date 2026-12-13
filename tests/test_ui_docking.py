@@ -2,7 +2,7 @@
 
 Covers the current light mRemoteNG-style default and docking interactions:
 
-* the light-gray Windows-blue palette (with Studio Dark and MobaXterm themes selectable), and
+* light Classic, dark mRemoteNG Compact, and Studio Dark palette selection;
 * dragging the Sessions panel / session tab strip to another window edge,
   including the pure-logic hit testing behind the drop indicator.
 """
@@ -59,6 +59,7 @@ def test_mremoteng_is_the_default_theme(qtapp) -> None:  # noqa: ARG001
 
     assert "mremoteng" in THEME_IDS and "studio_dark" in THEME_IDS
     assert "studio_dark" in DARK_THEMES and "mremoteng" not in DARK_THEMES
+    assert "mremoteng_compact" in DARK_THEMES
     assert Settings().theme == "mremoteng"
     assert Settings.from_dict({"theme": "bogus"}).theme == "mremoteng"
     theme.apply_theme(qtapp, "mremoteng", animations=False)
@@ -166,25 +167,30 @@ def test_dark_classes_and_legibility(qtapp) -> None:  # noqa: ARG001
     assert red_avg[0] > red_avg[1] and red_avg[0] > red_avg[2], red_avg
 
 
-def test_theme_selector_is_compact_classic_and_modern(qtapp) -> None:  # noqa: ARG001
+def test_theme_selector_is_compact_and_exposes_three_workbench_choices(qtapp) -> None:  # noqa: ARG001
     """Settings uses one tight selector and preserves hidden legacy palettes."""
     from rdpstudio.core.settings import THEME_CHOICES, THEME_IDS, Settings, visible_theme_id
     from rdpstudio.ui.settings_dialog import SettingsDialog
 
-    assert [tid for tid, _ in THEME_CHOICES] == ["mremoteng", "studio_dark"]
-    assert len(THEME_IDS) == 8
+    assert [tid for tid, _ in THEME_CHOICES] == [
+        "mremoteng", "studio_dark", "mremoteng_compact"
+    ]
+    assert len(THEME_IDS) == 9
     assert visible_theme_id("mobaxterm") == "studio_dark"
     assert visible_theme_id("contrast") == "studio_dark"
+    assert visible_theme_id("mremoteng_compact") == "mremoteng_compact"
 
     dialog = SettingsDialog(Settings.from_dict({"theme": "mobaxterm"}))
     try:
         assert dialog.theme_mode is not None
-        assert dialog.theme_mode.count() == 2
+        assert dialog.theme_mode.count() == 3
         assert dialog.theme_mode.currentData() == "studio_dark"
-        assert dialog.theme_mode.minimumWidth() == dialog.theme_mode.maximumWidth() == 156
+        assert dialog.theme_mode.minimumWidth() == dialog.theme_mode.maximumWidth() == 176
         assert dialog._selected_theme == "mobaxterm"
         dialog._on_theme_mode_selected(dialog.theme_mode.findData("studio_dark"))
         assert dialog._selected_theme == "studio_dark"
+        dialog._on_theme_mode_selected(dialog.theme_mode.findData("mremoteng_compact"))
+        assert dialog._selected_theme == "mremoteng_compact"
     finally:
         dialog.close()
         qtapp.processEvents()

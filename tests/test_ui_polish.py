@@ -236,12 +236,15 @@ def test_mremoteng_is_default_theme() -> None:
     from rdpstudio.core.settings import DARK_THEMES, THEME_CHOICES, THEME_IDS, Settings, visible_theme_id
     from rdpstudio.ui import theme
 
-    assert [tid for tid, _ in THEME_CHOICES] == ["mremoteng", "studio_dark"]
-    assert "mremoteng" in THEME_IDS and "studio_dark" in THEME_IDS and "mobaxterm" in THEME_IDS
+    assert [tid for tid, _ in THEME_CHOICES] == [
+        "mremoteng", "studio_dark", "mremoteng_compact"
+    ]
+    assert "mremoteng" in THEME_IDS and "mremoteng_compact" in THEME_IDS
+    assert "studio_dark" in THEME_IDS and "mobaxterm" in THEME_IDS
     assert visible_theme_id("mobaxterm") == "studio_dark"
     assert visible_theme_id("midnight") == "studio_dark"
     assert DARK_THEMES == {
-        "studio_dark", "mobaxterm_dark", "midnight", "dracula", "ocean", "contrast",
+        "studio_dark", "mremoteng_compact", "mobaxterm_dark", "midnight", "dracula", "ocean", "contrast",
     }
     assert Settings().theme == "mremoteng"
     assert Settings.from_dict({"theme": "bogus"}).theme == "mremoteng"
@@ -249,7 +252,12 @@ def test_mremoteng_is_default_theme() -> None:
     assert classic["bg"].lower() == "#eeeeef"
     assert classic["accent"].lower() == "#0878c9"
     assert len(classic) == 30
-    # Previous palette choices stay selectable and unchanged.
+    compact = theme.PALETTE["mremoteng_compact"]
+    assert len(compact) == len(classic) == 30
+    assert compact["bg"] == "#191b1f"
+    assert theme.is_dark_theme("mremoteng_compact")
+    assert theme.is_classic_theme("mremoteng_compact")
+    # Legacy palettes remain loadable for existing profiles.
     studio = theme.PALETTE["studio_dark"]
     assert studio["bg"].lower() == "#0d141b"
     assert studio["accent"].lower() == "#4dd6bd"

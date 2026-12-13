@@ -525,7 +525,7 @@ class SessionTab(QWidget):
 
     def _apply_visual_mode(self) -> None:
         """Use native compact tabs in the mRemoteNG workspace."""
-        classic = theme.current_theme() == "mremoteng"
+        classic = theme.is_classic_theme()
         self._session_header.setVisible(not classic)
         self._session_divider.setVisible(not classic)
 
@@ -1063,7 +1063,7 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
 
     def _on_notifications_toggled(self, visible: bool) -> None:
         self._notifications_preferred_visible = bool(visible)
-        if theme.current_theme() == "mremoteng":
+        if theme.is_classic_theme():
             self.notifications_dock.setVisible(bool(visible))
 
     def _close_notifications(self) -> None:
@@ -1076,7 +1076,7 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
 
     def _apply_classic_layout(self) -> None:
         """Match mRemoteNG's Connections/Config/Notifications pane topology."""
-        classic = theme.current_theme() == "mremoteng"
+        classic = theme.is_classic_theme()
         if classic:
             if self.sidebar_splitter.indexOf(self.config_panel) < 0:
                 self.sidebar_splitter.addWidget(self.config_panel)
@@ -1550,7 +1550,7 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
 
     def _update_empty_state(self) -> None:
         has_tabs = self.tabs.count() > 0
-        classic = theme.current_theme() == "mremoteng"
+        classic = theme.is_classic_theme()
         self._empty.setVisible(not has_tabs and not classic)
         self._blank_workspace.setVisible(not has_tabs and classic)
         self._tabs_container.setVisible(has_tabs)
@@ -1572,7 +1572,7 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         when no tabs are open, so this is cheap and side-effect free."""
         if self.tabs.count() > 0:
             return
-        if theme.current_theme() == "mremoteng":
+        if theme.is_classic_theme():
             self._empty.setVisible(False)
             return
         lay = self._center_layout
@@ -2265,7 +2265,7 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         self.status_label = QLabel("")
         self.status_label.setObjectName("caption")
         status.addPermanentWidget(self.status_label)
-        status.setVisible(theme.current_theme() != "mremoteng")
+        status.setVisible(not theme.is_classic_theme())
 
     def _tab_changed(self, index: int) -> None:
         widget = self.tabs.widget(index)
@@ -2624,7 +2624,7 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         self.apply_theme_id(nxt)
 
     def _toggle_theme(self, dark: bool) -> None:
-        """Legacy dark/light flip now maps to the two visible theme modes."""
+        """Legacy dark/light flip maps to Modern or light Classic."""
         self.apply_theme_id("studio_dark" if dark else "mremoteng")
 
     def _sync_theme_actions(self) -> None:
