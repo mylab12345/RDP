@@ -789,6 +789,11 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         except (TypeError, ValueError):
             saved_config_width = 280
         self._config_panel_width = max(220, min(360, saved_config_width))
+        # Preferred visibility (View toggle / saved setting). While a session
+        # tab is open the panel auto-hides so the VM gets the full width; the
+        # preference is restored when the last tab closes.
+        self._config_panel_preferred_visible = bool(geometry.get("config_panel_visible", True))
+        self._config_panel_auto_hidden = False
         # Open (non-modal) tool dialogs keyed by controller id — reuse instead
         # of stacking a new window on every click.
         self._tool_dialogs: dict[tuple[int, str], QWidget] = {}
@@ -1182,9 +1187,7 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         self._sync_notifications_action(False)
         self.notifications_dock.hide()
 
-    def _toggle_config_panel(self, visible: bool) -> None:
-        """Show/hide the right inspector without forgetting its last width."""
-        visible = bool(visible)
+    def _set_config_panel_visible(self, visible: bool) -> None:
         if not visible and not self.config_panel.isHidden():
             self._on_content_splitter_moved(0, 1)
         self.config_panel.setVisible(visible)
@@ -1196,6 +1199,30 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
                 self.content_splitter.setSizes(
                     [max(320, sum(sizes) - panel_width), panel_width]
                 )
+        if hasattr(self, "_act_config_panel"):
+            self._act_config_panel.blockSignals(True)
+            self._act_config_panel.setChecked(visible)
+            self._act_config_panel.blockSignals(False)
+
+    def _toggle_config_panel(self, visible: bool) -> None:
+        """Show/hide the right inspector without forgetting its last width."""
+        # Explicit user toggle wins over the session auto-hide.
+        self._config_panel_preferred_visible = bool(visible)
+        self._config_panel_auto_hidden = False
+        self._set_config_panel_visible(bool(visible))
+
+    def _sync_config_panel_for_tabs(self) -> None:
+        """Auto-hide the inspector while a session is open (full-width VM)."""
+        if not hasattr(self, "config_panel"):
+            return
+        if self.tabs.count() > 0:
+            if not self.config_panel.isHidden() and not self._config_panel_auto_hidden:
+                self._config_panel_preferred_visible = True
+                self._config_panel_auto_hidden = True
+                self._set_config_panel_visible(False)
+        elif self._config_panel_auto_hidden:
+            self._config_panel_auto_hidden = False
+            self._set_config_panel_visible(self._config_panel_preferred_visible)
 
     def _apply_workspace_layout(self) -> None:
         """Keep tree, workspace, inspector and status in a stable 3-column shell."""
@@ -1658,6 +1685,7 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
 
     def _update_empty_state(self) -> None:
         has_tabs = self.tabs.count() > 0
+        self._sync_config_panel_for_tabs()
         classic = theme.is_classic_theme()
         self._empty.setVisible(not has_tabs and not classic)
         self._blank_workspace.setVisible(not has_tabs and classic)
@@ -2991,7 +3019,11 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
             "sidebar_width": self._last_sidebar_width,
             "sidebar_side": self.sidebar_side(),
             "config_panel_width": self._config_panel_width,
-            "config_panel_visible": not self.config_panel.isHidden(),
+            "config_panel_visible": (
+                self._config_panel_preferred_visible
+                if self._config_panel_auto_hidden
+                else not self.config_panel.isHidden()
+            ),
             "notifications_height": self.notifications_dock.height(),
             "notifications_visible": self._notifications_preferred_visible,
             "tabs_position": self.tabs_position(),
@@ -3009,6 +3041,9 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
             # quitOnLastWindowClosed is off, so nothing else will end the
             # process — do it ourselves now that the window is really going
             # away (not just hidden, e.g. by the tray's "Show / hide").
+            tray = getattr(self, "_tray", None)
+            if tray is not None:
+                tray.hide()
             app = QApplication.instance()
             if app is not None:
                 app.quit()

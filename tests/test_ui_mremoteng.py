@@ -333,3 +333,55 @@ def test_config_inspector_width_and_visibility_are_persisted(home, qtapp) -> Non
         qtapp.processEvents()
     assert settings.geometry["config_panel_width"] == 320
     assert settings.geometry["config_panel_visible"] is False
+
+
+def test_config_panel_auto_hides_while_session_tab_open(home, qtapp) -> None:
+    """Right config panel must not steal width from a running VM session."""
+    from PySide6.QtWidgets import QWidget
+
+    from rdpstudio.core.events import EventBus
+    from rdpstudio.core.plugin import SessionContext
+    from rdpstudio.core.settings import Settings
+    from rdpstudio.core.store import SessionStore
+    from rdpstudio.core.vault import CredentialVault
+    from rdpstudio.ui import theme
+    from rdpstudio.ui.main_window import MainWindow
+    from rdpstudio.ui.prompter import HeadlessPromptProvider
+
+    settings = Settings()
+    settings.animations = False
+    ctx = SessionContext(
+        settings=settings,
+        store=SessionStore(home / "sessions.json"),
+        vault=CredentialVault(home / "vault.bin"),
+        bus=EventBus(),
+        prompter=HeadlessPromptProvider(),
+    )
+    theme.apply_theme(qtapp, "mremoteng_compact", animations=False)
+    win = MainWindow(ctx)
+    try:
+        win.show()
+        qtapp.processEvents()
+        assert not win.config_panel.isHidden()  # preference: visible
+
+        tab = QWidget()
+        win.tabs.addTab(tab, "VM")
+        win._update_empty_state()
+        qtapp.processEvents()
+        assert win.config_panel.isHidden()  # auto-hidden: VM gets full width
+        assert win.content_splitter.sizes()[0] > 0
+        assert win.content_splitter.widget(0).width() >= win.content_splitter.widget(1).width()
+
+        # Explicit View toggle during the session brings it back.
+        win._act_config_panel.setChecked(True)
+        qtapp.processEvents()
+        assert not win.config_panel.isHidden()
+
+        win.tabs.removeTab(win.tabs.indexOf(tab))
+        tab.deleteLater()
+        win._update_empty_state()
+        qtapp.processEvents()
+        assert not win.config_panel.isHidden()  # manual choice preserved
+    finally:
+        win.close()
+        qtapp.processEvents()
