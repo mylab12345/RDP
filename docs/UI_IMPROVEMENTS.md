@@ -21,8 +21,10 @@ left Connections tree with a resizable Config pane below it, a blank tabbed
 session canvas, and a dockable Notifications panel along the bottom. The
 classic light-gray/Windows-blue palette and dense square controls replace the
 previous dark three-column interpretation. The vertical Sessions/Tools rail,
-welcome dashboard, and modern per-tab header remain available in the other
-selectable themes. KB-Remote keeps its own product identity and all existing
+welcome dashboard, and modern per-tab header remain available in the Modern
+mode. The theme chooser stays intentionally small: Classic and Modern only,
+in a single compact selector; older palette IDs remain readable for existing
+settings files. KB-Remote keeps its own product identity and all existing
 SSH/RDP/local protocol controllers, saved-session editing, credential safety,
 keyboard access, and routing. Quick Connect remains automatic by default (SSH
 unless an explicit RDP port is supplied), with an optional SSH/RDP selector.
@@ -32,7 +34,8 @@ unless an explicit RDP port is supplied), with an optional SSH/RDP selector.
 | **Reference layout** | Four top-level menus; classic Connect toolbar; blank central workspace; Connections/Config split at left; resizable, closable Notifications dock at bottom. |
 | **Connections and Config UX** | Classic Connections pane keeps folder navigation, keyboard/double-click open, context actions, and bottom search. Config keeps a masked password indicator and routes Connect/Edit to the existing secure session flows. |
 | **Protocol parity** | SSH and RDP share the tabbed workspace; SSH retains terminal, SFTP, monitor, and tunnel actions, while RDP retains its desktop behavior. Quick Connect supports Auto, SSH, and RDP without changing Auto routing. |
-| **Theme switching** | mRemoteNG-specific layout and tab chrome switch live with the theme; Studio Dark and MobaXterm layouts remain available. |
+| **Theme chooser** | One compact selector for Classic (light mRemoteNG layout) or Modern (Studio Dark layout); legacy palette IDs still load from existing profiles. |
+| **Theme switching** | Layout and tab chrome switch live between Classic and Modern modes. |
 | **Validation** | Added structural and routing coverage for classic panes, toolbar protocol selection, notifications, and existing session interactions. |
 
 ## Round 11 — Studio Workbench overhaul, updated icon set & dialog modernization (2026-10)

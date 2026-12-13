@@ -166,16 +166,28 @@ def test_dark_classes_and_legibility(qtapp) -> None:  # noqa: ARG001
     assert red_avg[0] > red_avg[1] and red_avg[0] > red_avg[2], red_avg
 
 
-def test_theme_cards_cover_every_theme(qtapp) -> None:  # noqa: ARG001
-    """Settings offers every registered theme as a preview card."""
-    from rdpstudio.core.settings import THEME_CHOICES, THEME_IDS
-    from rdpstudio.ui.settings_dialog import _ThemeCard
+def test_theme_selector_is_compact_classic_and_modern(qtapp) -> None:  # noqa: ARG001
+    """Settings uses one tight selector and preserves hidden legacy palettes."""
+    from rdpstudio.core.settings import THEME_CHOICES, THEME_IDS, Settings, visible_theme_id
+    from rdpstudio.ui.settings_dialog import SettingsDialog
 
-    assert len(THEME_CHOICES) == len(THEME_IDS) == 8
-    for tid, label in THEME_CHOICES:
-        card = _ThemeCard(tid, label, selected=False)
-        assert card.theme_id == tid
-        card.deleteLater()
+    assert [tid for tid, _ in THEME_CHOICES] == ["mremoteng", "studio_dark"]
+    assert len(THEME_IDS) == 8
+    assert visible_theme_id("mobaxterm") == "studio_dark"
+    assert visible_theme_id("contrast") == "studio_dark"
+
+    dialog = SettingsDialog(Settings.from_dict({"theme": "mobaxterm"}))
+    try:
+        assert dialog.theme_mode is not None
+        assert dialog.theme_mode.count() == 2
+        assert dialog.theme_mode.currentData() == "studio_dark"
+        assert dialog.theme_mode.minimumWidth() == dialog.theme_mode.maximumWidth() == 156
+        assert dialog._selected_theme == "mobaxterm"
+        dialog._on_theme_mode_selected(dialog.theme_mode.findData("studio_dark"))
+        assert dialog._selected_theme == "studio_dark"
+    finally:
+        dialog.close()
+        qtapp.processEvents()
 
 
 # ----------------------------------------------------------------------

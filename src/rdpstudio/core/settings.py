@@ -22,24 +22,33 @@ from .persistence import (
     state_fingerprint,
 )
 
-# Theme ids accepted in settings.json. The default is a compact, light
-# connection-manager chrome modeled on mRemoteNG; Studio Dark and MobaXterm
-# palettes remain selectable. Unknown ids fall back to DEFAULT_THEME on load,
-# so removing a theme never breaks configs.
+# Keep the user-facing theme choice focused on the two workbench modes.
+# The other palette ids remain accepted so existing settings files keep their
+# current appearance until the user chooses Classic or Modern.
 THEME_CHOICES: tuple[tuple[str, str], ...] = (
-    ("mremoteng", "mRemoteNG — classic light connection manager (default)"),
-    ("studio_dark", "Studio Dark — deep slate · mint accent"),
-    ("mobaxterm_dark", "MobaXterm Dark — charcoal chrome · Windows blue"),
-    ("mobaxterm", "MobaXterm — light gray chrome · Windows blue"),
-    ("midnight", "Midnight — deep navy night · sky accent"),
-    ("dracula", "Dracula — violet night · pink & cyan"),
-    ("ocean", "Ocean — deep teal · cyan"),
-    ("contrast", "High contrast — pure black & white · accessibility"),
+    ("mremoteng", "Classic — mRemoteNG (default)"),
+    ("studio_dark", "Modern — Studio Dark"),
 )
-THEME_IDS = {tid for tid, _ in THEME_CHOICES}
+_LEGACY_THEME_IDS = {
+    "mobaxterm_dark",
+    "mobaxterm",
+    "midnight",
+    "dracula",
+    "ocean",
+    "contrast",
+}
+THEME_IDS = {tid for tid, _ in THEME_CHOICES} | _LEGACY_THEME_IDS
 DARK_THEMES = {"studio_dark", "mobaxterm_dark", "midnight", "dracula", "ocean", "contrast"}
 # Fallback for a missing/unknown theme id (hand-edited or older settings.json).
 DEFAULT_THEME = "mremoteng"
+
+
+def visible_theme_id(theme_id: str) -> str:
+    """Map a saved legacy palette to its closest visible Classic/Modern mode."""
+    visible_ids = {tid for tid, _ in THEME_CHOICES}
+    if theme_id in visible_ids:
+        return theme_id
+    return "studio_dark" if theme_id in THEME_IDS else DEFAULT_THEME
 _SETTINGS_FORMAT = 2
 
 

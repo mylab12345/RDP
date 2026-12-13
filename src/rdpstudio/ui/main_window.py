@@ -2616,19 +2616,21 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         toast(self, f"Theme: {label.split('—')[0].strip()}", "info")
 
     def cycle_theme(self) -> None:
-        from ..core.settings import THEME_CHOICES
+        from ..core.settings import THEME_CHOICES, visible_theme_id
 
         ids = [tid for tid, _ in THEME_CHOICES]
-        cur = self.ctx.settings.theme
-        nxt = ids[(ids.index(cur) + 1) % len(ids)] if cur in ids else ids[0]
+        cur = visible_theme_id(self.ctx.settings.theme)
+        nxt = ids[(ids.index(cur) + 1) % len(ids)]
         self.apply_theme_id(nxt)
 
     def _toggle_theme(self, dark: bool) -> None:
-        """Legacy dark/light flip used by older callers."""
-        self.apply_theme_id("midnight" if dark else "mremoteng")
+        """Legacy dark/light flip now maps to the two visible theme modes."""
+        self.apply_theme_id("studio_dark" if dark else "mremoteng")
 
     def _sync_theme_actions(self) -> None:
-        current = self.ctx.settings.theme
+        from ..core.settings import visible_theme_id
+
+        current = visible_theme_id(self.ctx.settings.theme)
         for tid, act in getattr(self, "_theme_actions", {}).items():
             act.setChecked(tid == current)
 
