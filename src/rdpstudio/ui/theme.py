@@ -36,7 +36,7 @@ ICONS = RESOURCES / "icons"
 
 
 
-def is_dark_theme(name: str | None) -> bool:
+def is_dark_theme(name: str | None = None) -> bool:
     from ..core.settings import DARK_THEMES
 
     return (name or _current_theme) in DARK_THEMES

@@ -116,14 +116,14 @@ def test_default_workbench_quick_connect_keeps_ssh_and_rdp_routes(home, qtapp) -
 
     # Theme changes affect density and palette, not the three-column workspace.
     theme.apply_theme(qtapp, "studio_dark", animations=False)
-    assert not win.sidebar._classic_mode
-    assert win._toolbar.property("classic") is False
-    assert win._quick_wrap.property("classic") is False
-    assert win._quick_protocol.isHidden()
+    assert win.sidebar._classic_mode  # Studio Dark shares compact classic panes
+    assert win._toolbar.property("classic") is True
+    assert win._quick_wrap.property("classic") is True
+    assert win._quick_protocol.isHidden() is False
     assert win.sidebar_splitter.count() == 1
     assert win.content_splitter.count() == 2
     assert win.content_splitter.widget(1) is win.config_panel
-    assert not win._empty.isHidden()
+    assert win._empty.isHidden()  # classic chrome hides the empty dashboard
     assert win.notifications_dock.isHidden()
     assert not win.statusBar().isHidden()
 
@@ -271,16 +271,16 @@ def test_connection_reachability_check_runs_off_the_ui_thread(home, qtapp, monke
         assert win.config_panel._ping_chip.text() == "Not checked"
 
         win.config_panel._ping_button.click()
-        assert win.config_panel._ping_chip.text() == "Checking…"
+        assert win.config_panel._ping_chip.text() == "●  CHECKING…"
         assert not win.config_panel._ping_button.isEnabled()
         assert invoked.wait(1)
         assert worker_thread[0] is not threading.current_thread()
 
         deadline = time.monotonic() + 1.0
-        while time.monotonic() < deadline and win.config_panel._ping_chip.text() == "Checking…":
+        while time.monotonic() < deadline and win.config_panel._ping_chip.text() == "●  CHECKING…":
             qtapp.processEvents()
             time.sleep(0.005)
-        assert win.config_panel._ping_chip.text() == "Reachable · 17 ms"
+        assert win.config_panel._ping_chip.text() == "●  REACHABLE · 17 MS"
         assert win.config_panel._ping_chip.toolTip().startswith("SSH server reachable")
         assert win.config_panel._ping_button.isEnabled()
         assert "must-not-be-shown" not in win.config_panel._ping_chip.toolTip()

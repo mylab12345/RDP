@@ -19,6 +19,7 @@ Display mode is chosen in Settings → Connection → "RDP display":
 from __future__ import annotations
 
 import os
+import re
 import shutil  # noqa: F401 - historical monkeypatch/introspection surface
 import threading
 from pathlib import Path
@@ -79,6 +80,17 @@ from .x11 import (
 )
 
 log = get_logger("rdp.session")
+
+
+def _safe_call(fn, *args, **kwargs):
+    """Call a widget/process method, ignoring a deleted C++ object."""
+    try:
+        return fn(*args, **kwargs)
+    except RuntimeError:
+        return None
+
+
+_LOGOFF_MARKERS = ("errinfo_logoff_by_user", "logoff_by_user")
 
 # Public compatibility aliases retained at the historical session.py path.
 uses_args_file = _rdp_client.uses_args_file
@@ -321,6 +333,8 @@ class RdpSessionController(SessionController):
         self._embed_retry: bool = False
         self._proc_stderr: str = ""
         self._proc_stdout: str = ""
+        self._last_exit_code: int | None = None
+        self._last_exit_status = None
         self._proc_start_time: float = 0.0
         self._startup_complete = False
         self._startup_error: str | None = None
@@ -860,9 +874,39 @@ class RdpSessionController(SessionController):
         # this client has released the parent window.
         self._proc.kill()
 
+    def _safe_call(self, fn, *args, **kwargs):
+        return _safe_call(fn, *args, **kwargs)
+
+    def diagnostics_text(self) -> str:
+        secret = None
+        try:
+            secret = self._resolve_secret()
+        except Exception:  # noqa: BLE001 - diagnostics must never fail
+            secret = None
+
+        def _clean(text: str) -> str:
+            text = text[-2000:]
+            if secret:
+                text = text.replace(secret, "***")
+            return re.sub(r"/p:[^\s]+", "/p:***", text)
+
+        lines = [
+            f"mode: {getattr(self, '_mode', 'unknown')}",
+            f"host: {self.definition.host}",
+            f"state: {self._state}",
+            f"exit_code: {self._last_exit_code}",
+            f"exit_status: {self._last_exit_status}",
+            f"startup_error: {self._startup_error}",
+            "--- stderr (last 2000 chars) ---",
+            _clean(self._proc_stderr or ""),
+            "--- stdout (last 2000 chars) ---",
+            _clean(self._proc_stdout or ""),
+        ]
+        return "\n".join(lines)
+
     def _set_emb_hint(self, text: str) -> None:
-        self._emb_hint.setText(text)
-        self._emb_hint.setVisible(bool(text))
+        _safe_call(self._emb_hint.setText, text)
+        _safe_call(self._emb_hint.setVisible, bool(text))
 
     def _detected_size(self) -> tuple[int, int]:
         """Size of the embedded surface (the tab's display area).
@@ -900,6 +944,7 @@ class RdpSessionController(SessionController):
                     "host key",
                     "host key verification failed",
                     "verification failed",
+                    *_LOGOFF_MARKERS,
                     "remote host identification has changed",
                 )
                 for line in reversed(data.splitlines()):
@@ -977,16 +1022,20 @@ class RdpSessionController(SessionController):
         refit = self._refit_requested
         self._refit_requested = False
         startup_failure = not self._startup_complete and not self._resized_restart
-        code = self._proc.exitCode() if self._proc else 0
-        status = self._proc.exitStatus() if self._proc else QProcess.ExitStatus.NormalExit
+        code = self._safe_call(self._proc.exitCode) if self._proc else 0
+        code = 0 if code is None else code
+        status = self._safe_call(self._proc.exitStatus) if self._proc else QProcess.ExitStatus.NormalExit
+        status = QProcess.ExitStatus.NormalExit if status is None else status
+        self._last_exit_code = code
+        self._last_exit_status = status
         # QProcess reports crash separately
         import time as _time
 
         elapsed = _time.monotonic() - self._proc_start_time if self._proc_start_time else 999
         resized = self._resized_restart
         self._resized_restart = False
-        self._btn_connect.setEnabled(True)
-        self._btn_stop.setEnabled(False)
+        _safe_call(self._btn_connect.setEnabled, True)
+        _safe_call(self._btn_stop.setEnabled, False)
         if refit and not self._stopping:
             # Deliberate refit after a settled user resize: the session is not
             # over, so no state churn and no error for the tab. Relaunch only
@@ -997,7 +1046,7 @@ class RdpSessionController(SessionController):
             self._start_embedded()
             return
         self._retire_proc()
-        self._surface.live_fit_enabled = False  # nothing embedded any more
+        _safe_call(setattr, self._surface, "live_fit_enabled", False)  # nothing embedded any more
         # build diagnostic tail (first error line or last 500 chars)
         diag = (self._proc_stderr or self._proc_stdout).strip()
         # pick most relevant line
@@ -1014,7 +1063,11 @@ class RdpSessionController(SessionController):
                     if line.strip():
                         diag_line = line.strip()[:300]
                         break
-        if self._startup_error is not None:
+        _combined = f"{self._startup_error or ''}\n{self._proc_stderr}\n{self._proc_stdout}".lower()
+        logoff_by_user = any(m in _combined for m in _LOGOFF_MARKERS)
+        if logoff_by_user:
+            reason = "RDP session logged off by user/server (ERRINFO_LOGOFF_BY_USER)"
+        elif self._startup_error is not None:
             reason = f"RDP startup failed: {self._startup_error}"
         elif resized:
             reason = "refitting to new window size"
@@ -1055,10 +1108,10 @@ class RdpSessionController(SessionController):
             log.warning("RDP client finished code=%s status=%s elapsed=%.1fs stderr=%r", code, status, elapsed, self._proc_stderr[-2000:])
         # rapid non-zero exit should NOT auto-reconnect (would loop); treat as FAILED
         rapid_failure = (not resized) and code != 0 and elapsed < 2.0 and self._mode == "embedded" and code == 145
-        security_failure = startup_failure and self._startup_error is not None and any(
+        security_failure = logoff_by_user or (startup_failure and self._startup_error is not None and any(
             marker in self._startup_error.lower()
             for marker in ("host key", "verification failed")
-        )
+        ))
         should_reconnect = (
             self._state in (SessionState.CONNECTING, SessionState.CONNECTED, SessionState.RECONNECTING)
             and self.definition.auto_reconnect
@@ -1078,7 +1131,7 @@ class RdpSessionController(SessionController):
             if self._mode == "embedded":
                 self._set_emb_hint(reason + " — reconnecting…")
             else:
-                self._status.setText(reason + " — auto-reconnecting…")
+                _safe_call(self._status.setText, reason + " — auto-reconnecting…")
             if startup_failure:
                 self._attempt += 1
                 delay_seconds = self._policy.delay_for_attempt(self._attempt)
@@ -1095,7 +1148,7 @@ class RdpSessionController(SessionController):
                 self.statusInfo.emit({"error": reason})
             if self._mode == "embedded":
                 self._set_emb_hint(reason)
-            self._status.setText(reason)
+            _safe_call(self._status.setText, reason)
             self.emit_finished_once(reason)
 
     def _on_proc_error(self, error) -> None:
@@ -1122,11 +1175,11 @@ class RdpSessionController(SessionController):
     def _on_error_text(self, message: str) -> None:
         self._cleanup_args_file()
         self.set_state(SessionState.FAILED)
-        self._status.setText(message)
+        _safe_call(self._status.setText, message)
         if self._mode == "embedded":
             self._set_emb_hint(message)
-        self._btn_connect.setEnabled(True)
-        self._btn_stop.setEnabled(False)
+        _safe_call(self._btn_connect.setEnabled, True)
+        _safe_call(self._btn_stop.setEnabled, False)
         self.statusInfo.emit({"error": message})
 
     def stop(self, reason: str = "closed by user") -> None:
@@ -1137,14 +1190,17 @@ class RdpSessionController(SessionController):
         self._stopping = True
         self._refit_requested = False
         self._resized_restart = False
-        self._ui_settle_timer.stop()
-        self._surface._settle.stop()
-        self._surface._live_fit.stop()
-        self._surface.live_fit_enabled = False
+        _safe_call(self._ui_settle_timer.stop)
+        _safe_call(lambda: self._surface._settle.stop())
+        _safe_call(lambda: self._surface._live_fit.stop())
+        try:
+            self._surface.live_fit_enabled = False
+        except RuntimeError:
+            pass
         if self._proc is not None:
-            self._proc.kill()
-        self._btn_connect.setEnabled(True)
-        self._btn_stop.setEnabled(False)
+            _safe_call(self._proc.kill)
+        _safe_call(self._btn_connect.setEnabled, True)
+        _safe_call(self._btn_stop.setEnabled, False)
         self.emit_finished_once(reason)
 
     def request_reconnect(self) -> None:
