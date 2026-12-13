@@ -148,7 +148,11 @@ def test_dashboard_tiles_are_keyboard_activatable(qtapp, monkeypatch) -> None:
     from PySide6.QtGui import QKeyEvent
     from PySide6.QtWidgets import QWidget
 
-    win = _main_window(qtapp)
+    from rdpstudio.core.settings import Settings
+
+    s = Settings()
+    s.theme = "midnight"  # non-classic: _refresh_dashboard rebuilds only then
+    win = _main_window(qtapp, s)
     try:
         # Rewire the first tile's action to a spy, then rebuild the
         # dashboard so the tile captures the spy (the real action would
@@ -232,7 +236,11 @@ def test_dashboard_rebuilds_after_customize(qtapp) -> None:
     """Applying the customizer rebuilds the dashboard with the new layout."""
     from PySide6.QtWidgets import QWidget
 
-    win = _main_window(qtapp)
+    from rdpstudio.core.settings import Settings
+
+    s = Settings()
+    s.theme = "midnight"  # non-classic: _refresh_dashboard rebuilds only then
+    win = _main_window(qtapp, s)
     try:
         assert win._empty.findChild(QWidget, "dashSectionShortcuts") is not None
         win.ctx.settings.dashboard_layout = {
@@ -243,6 +251,7 @@ def test_dashboard_rebuilds_after_customize(qtapp) -> None:
             "tiles": ["new_session"],
         }
         win._refresh_dashboard()
+        qtapp.processEvents()  # flush deleteLater of the old dashboard
         assert win._empty.findChild(QWidget, "dashSectionShortcuts") is None
         tiles = win._empty.findChildren(QWidget, "dashTile")
         assert len(tiles) == 1
@@ -357,12 +366,12 @@ def test_tab_tooltip_shows_full_identity(qtapp) -> None:
 def test_theme_change_gives_feedback(qtapp) -> None:
     win = _main_window(qtapp)
     try:
-        win.apply_theme_id("midnight")
-        assert win.ctx.settings.theme == "midnight"
+        win.apply_theme_id("studio_dark")
+        assert win.ctx.settings.theme == "studio_dark"
         # the theme submenu action is checked
-        assert win._theme_actions["midnight"].isChecked()
+        assert win._theme_actions["studio_dark"].isChecked()
         win.apply_theme_id("not-a-theme")  # ignored, no crash
-        assert win.ctx.settings.theme == "midnight"
+        assert win.ctx.settings.theme == "studio_dark"
     finally:
         win.close()
         qtapp.processEvents()
