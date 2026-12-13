@@ -176,15 +176,16 @@ class MainActionsMixin:
 
         m_themes = m_view.addMenu(icon("star"), "&Theme")
         m_themes.menuAction().setStatusTip("Switch the application colour scheme")
-        from ..core.settings import THEME_CHOICES
+        from ..core.settings import THEME_CHOICES, visible_theme_id
 
+        selected_theme = visible_theme_id(self.ctx.settings.theme)
         self._theme_group = QActionGroup(self)
         self._theme_group.setExclusive(True)
         self._theme_actions: dict[str, QAction] = {}
         for tid, label in THEME_CHOICES:
             act = QAction(label, self)
             act.setCheckable(True)
-            act.setChecked(self.ctx.settings.theme == tid)
+            act.setChecked(selected_theme == tid)
             act.setStatusTip(f"Apply the {label.split('—')[0].strip()} theme")
             act.triggered.connect(lambda checked, t=tid: checked and self.apply_theme_id(t))
             self._theme_group.addAction(act)

@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFrame,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -31,6 +30,7 @@ from ..core.settings import (
     FONT_PRESETS,
     THEME_CHOICES,
     normalize_hex_color,
+    visible_theme_id,
 )
 from .theme import PALETTE, icon, palette
 
@@ -150,77 +150,6 @@ def _make_hint(text: str, pal: dict[str, str]) -> QLabel:
     return lbl
 
 
-# ── theme preview card ───────────────────────────────────────────────────
-
-class _ThemeCard(QFrame):
-    """Small preview card for a single theme."""
-
-    def __init__(self, tid: str, label: str, selected: bool, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.theme_id = tid
-        self._selected = selected
-        pal_data = PALETTE.get(tid, PALETTE["mobaxterm"])
-        accent = pal_data["accent"]
-        bg = pal_data["bg"]
-        fg = pal_data["fg"]
-
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedHeight(64)
-        self.setMinimumWidth(130)
-        self.setSizePolicy(self.sizePolicy().horizontalPolicy(), self.sizePolicy().verticalPolicy())
-
-        border = f"2px solid {accent}" if selected else f"1px solid {pal_data.get('border_strong', '#adadad')}"
-        self.setStyleSheet(
-            f"""
-            _ThemeCard {{
-                background: {bg};
-                border: {border};
-                border-radius: 8px;
-            }}
-            _ThemeCard:hover {{
-                border: 2px solid {accent};
-            }}
-            """
-        )
-
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(10, 8, 10, 8)
-        lay.setSpacing(4)
-
-        top = QHBoxLayout()
-        top.setSpacing(8)
-
-        dot = QLabel("●")
-        dot.setFixedWidth(18)
-        dot.setStyleSheet(f"color: {accent}; font-size: 14px; background: transparent; border: none;")
-        top.addWidget(dot)
-
-        name = QLabel(label.split("—", 1)[0].strip() if "—" in label else label.split("·", 1)[0].strip())
-        name.setStyleSheet(
-            f"color: {fg}; font-size: 12px; font-weight: 600; background: transparent; border: none;"
-        )
-        top.addWidget(name)
-        top.addStretch(1)
-        lay.addLayout(top)
-
-        preview = QLabel(f"Aa  {bg}  {fg}")
-        preview.setStyleSheet(
-            f"color: {pal_data['fg_dim']}; font-size: 9.5px; background: transparent; border: none;"
-        )
-        lay.addWidget(preview)
-
-        if selected:
-            check = QLabel("✓")
-            check.setStyleSheet(
-                f"color: {accent}; font-size: 12px; font-weight: 800; background: transparent; border: none;"
-            )
-            check.setFixedWidth(16)
-            top.insertWidget(0, check)
-
-    def mousePressEvent(self, ev) -> None:
-        super().mousePressEvent(ev)
-
-
 # ── main dialog ──────────────────────────────────────────────────────────
 
 class SettingsDialog(QDialog):
@@ -230,6 +159,7 @@ class SettingsDialog(QDialog):
             settings = settings.settings
         self.result_settings = settings
         self._selected_theme = settings.theme
+        self._theme_choice = visible_theme_id(settings.theme)
         self.setWindowTitle("Settings")
         self.setModal(True)
         self.resize(780, 820)
@@ -278,7 +208,7 @@ class SettingsDialog(QDialog):
         outer.addWidget(tabs, 1)
 
         # ── build all pages ──
-        self._theme_cards: list[_ThemeCard] = []
+        self.theme_mode: QComboBox | None = None
         self._rdp_tab_idx = -1
         self._build_general_tab(tabs, settings, pal)
         self._build_terminal_tab(tabs, settings, pal)
@@ -352,29 +282,33 @@ class SettingsDialog(QDialog):
         scroll, lay = _make_scroll_page()
         tabs.addTab(scroll, "  General  ")
 
-        # -- theme card grid --
+        # -- single-row Classic / Modern selector --
         grp, grp_lay = _make_group("Theme", pal)
-        grp_lay.addSpacing(6)
+        grp_lay.setContentsMargins(10, 8, 10, 8)
+        grp_lay.setSpacing(4)
 
-        grid = QGridLayout()
-        grid.setSpacing(10)
-        for i, (tid, label) in enumerate(THEME_CHOICES):
-            card = _ThemeCard(tid, label, selected=(tid == settings.theme))
-            card._theme_click_handler = self._on_theme_card_clicked
-            card.mousePressEvent = lambda ev, c=card: c._theme_click_handler(c.theme_id)
-            self._theme_cards.append(card)
-            grid.addWidget(card, i // 3, i % 3)
-        grid_widget = QWidget()
-        grid_widget.setLayout(grid)
-        grid_widget.setStyleSheet("background: transparent; border: none;")
-        grp_lay.addWidget(grid_widget)
-
-        note = _make_hint(
-            "SSH / OpenSSH tabs render the remote host's own console palette — theme colors "
-            "are not applied to those sessions.",
+        theme_row = QHBoxLayout()
+        theme_row.setContentsMargins(0, 0, 0, 0)
+        theme_row.setSpacing(8)
+        self.theme_mode = QComboBox()
+        self.theme_mode.setFixedWidth(156)
+        self.theme_mode.setMinimumHeight(26)
+        self.theme_mode.setAccessibleName("Workbench theme")
+        self.theme_mode.setToolTip("Choose the compact Classic or Modern workbench")
+        for tid, label in THEME_CHOICES:
+            index = self.theme_mode.count()
+            self.theme_mode.addItem(label.split("—", 1)[0].strip(), tid)
+            self.theme_mode.setItemData(index, label, Qt.ItemDataRole.ToolTipRole)
+        self.theme_mode.setCurrentIndex(self.theme_mode.findData(self._theme_choice))
+        self.theme_mode.activated.connect(self._on_theme_mode_selected)
+        theme_row.addWidget(self.theme_mode)
+        hint = _make_hint(
+            "Classic: light mRemoteNG. Modern: dark Studio; SSH follows host colors.",
             pal,
         )
-        grp_lay.addWidget(note)
+        hint.setWordWrap(False)
+        theme_row.addWidget(hint, 1)
+        grp_lay.addLayout(theme_row)
         lay.addWidget(grp)
 
         # -- accent colour --
@@ -896,24 +830,14 @@ class SettingsDialog(QDialog):
 
     # ── helpers ──────────────────────────────────────────────────────────
 
-    def _on_theme_card_clicked(self, theme_id: str) -> None:
-        self._selected_theme = theme_id
-        for card in self._theme_cards:
-            card._selected = (card.theme_id == theme_id)
-            pal_data = PALETTE.get(card.theme_id, PALETTE["mobaxterm"])
-            border = f"2px solid {pal_data['accent']}" if card.theme_id == theme_id else f"1px solid {pal_data.get('border', '#333')}"
-            card.setStyleSheet(
-                f"""
-                _ThemeCard {{
-                    background: {pal_data['bg']};
-                    border: {border};
-                    border-radius: 8px;
-                }}
-                _ThemeCard:hover {{
-                    border: 2px solid {pal_data['accent']};
-                }}
-                """
-            )
+    def _on_theme_mode_selected(self, index: int) -> None:
+        if self.theme_mode is None:
+            return
+        theme_id = self.theme_mode.itemData(index)
+        if not theme_id:
+            return
+        self._theme_choice = str(theme_id)
+        self._selected_theme = self._theme_choice
         self._refresh_accent_controls()
 
     def _selected_accent_color(self) -> str:
@@ -1034,6 +958,7 @@ class SettingsDialog(QDialog):
         defaults = Settings()
         self.result_settings = defaults
         self._selected_theme = defaults.theme
+        self._theme_choice = defaults.theme
         self.density.setCurrentIndex(self.density.findData(defaults.density))
         self.toolbar_labels.setChecked(defaults.toolbar_labels)
         self.animations.setChecked(defaults.animations)
@@ -1064,8 +989,8 @@ class SettingsDialog(QDialog):
         self.vault_autolock.setValue(defaults.vault_autolock_minutes)
         self.kdf_iterations.setValue(defaults.kdf_iterations)
         self.rdp_client.setCurrentIndex(self.rdp_client.findData(defaults.rdp_client))
-        for _card in self._theme_cards:
-            self._on_theme_card_clicked(defaults.theme)
+        if self.theme_mode is not None:
+            self.theme_mode.setCurrentIndex(self.theme_mode.findData(defaults.theme))
 
     def _save(self) -> None:
         s = self.result_settings

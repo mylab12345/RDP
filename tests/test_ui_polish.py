@@ -233,10 +233,13 @@ def test_motion_helpers_respect_settings(qtapp) -> None:  # noqa: ARG001
 # mRemoteNG default — coordinated toolbar glyphs and classic pane navigation
 # ----------------------------------------------------------------------
 def test_mremoteng_is_default_theme() -> None:
-    from rdpstudio.core.settings import DARK_THEMES, THEME_IDS, Settings
+    from rdpstudio.core.settings import DARK_THEMES, THEME_CHOICES, THEME_IDS, Settings, visible_theme_id
     from rdpstudio.ui import theme
 
+    assert [tid for tid, _ in THEME_CHOICES] == ["mremoteng", "studio_dark"]
     assert "mremoteng" in THEME_IDS and "studio_dark" in THEME_IDS and "mobaxterm" in THEME_IDS
+    assert visible_theme_id("mobaxterm") == "studio_dark"
+    assert visible_theme_id("midnight") == "studio_dark"
     assert DARK_THEMES == {
         "studio_dark", "mobaxterm_dark", "midnight", "dracula", "ocean", "contrast",
     }
