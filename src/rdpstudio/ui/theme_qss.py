@@ -530,6 +530,18 @@ QLineEdit#search:focus, QLineEdit#sideQuick:focus {{
 QLineEdit#search:hover, QLineEdit#sideQuick:hover {{
     border: 1px solid {btn_line_hover};
 }}
+QToolButton#favoriteFilter {{
+    background: {field_bg};
+    border: 1px solid {border};
+    border-radius: 6px;
+    padding: 3px;
+}}
+QToolButton#favoriteFilter:hover {{ background: {sel_hover}; border-color: {border_strong}; }}
+QToolButton#favoriteFilter:checked {{
+    background: {accent_subtle};
+    border-color: {accent};
+}}
+QToolButton#favoriteFilter:focus {{ border: 1px solid {accent}; outline: 2px solid {accent_ring}; }}
 QLineEdit#invalid, QSpinBox#invalid, QComboBox#invalid {{
     border: 1px solid {bad};
     background: {bad_soft};
@@ -1471,6 +1483,18 @@ QLabel#configSummary {{
     font-family: {ui_mono};
     font-size: 10.5px;
 }}
+QWidget#configReachability {{
+    background: {bg2};
+    border: 1px solid {border};
+    border-radius: 5px;
+}}
+QLabel#configPingLabel {{ color: {fg_muted}; font-size: 10px; font-weight: 600; }}
+QPushButton#configPingButton {{
+    background: {panel3}; border: 1px solid {border_strong}; border-radius: 4px;
+    color: {fg}; font-size: 10px; min-height: 22px; padding: 2px 7px;
+}}
+QPushButton#configPingButton:hover {{ border-color: {accent}; background: {sel_hover}; }}
+QPushButton#configPingButton:disabled {{ color: {fg_muted}; background: {bg3}; border-color: {border}; }}
 QFrame#configDivider {{
     background: {border};
     border: none;
@@ -1903,6 +1927,8 @@ QDoubleSpinBox:focus, QComboBox:focus {{ border: 1px solid {accent}; outline: no
 QLineEdit#search, QLineEdit#sideQuick {{
     border-radius: 2px; padding: 3px 6px; background: {bg2};
 }}
+QToolButton#favoriteFilter {{ border-radius: 2px; padding: 2px; }}
+QToolButton#favoriteFilter:checked {{ background: {accent_subtle}; border-color: {accent}; }}
 QComboBox QAbstractItemView {{ border-radius: 0px; padding: 0px; }}
 QComboBox QAbstractItemView::item {{ border-radius: 0px; padding: 4px 8px; }}
 
@@ -1924,7 +1950,7 @@ QPushButton#configConnect, QPushButton#configEdit {{
     border-radius: 2px; padding: 3px 7px; min-height: 22px; font-size: 10px;
 }}
 QWidget#configPanel[classic="true"] {{
-    background: {panel}; border-top: 1px solid {border_strong}; border-left: none;
+    background: {panel}; border-left: 1px solid {border_strong}; border-top: none;
 }}
 QWidget#configPanel[classic="true"] QWidget#configHeader {{
     background: {panel}; border-bottom: 1px solid {border};
@@ -1933,6 +1959,10 @@ QWidget#configPanel[classic="true"] QLabel#configEyebrow {{
     color: {fg}; font-size: 12px; font-weight: 600;
 }}
 QWidget#configPanel[classic="true"] QLabel#configFieldLabel {{ font-size: 10px; }}
+QWidget#configPanel[classic="true"] QWidget#configReachability {{ border-radius: 2px; }}
+QWidget#configPanel[classic="true"] QPushButton#configPingButton {{
+    border-radius: 2px; min-height: 20px; padding: 1px 6px; font-size: 10px;
+}}
 QWidget#configPanel[classic="true"] QLineEdit#configValue {{
     background: {bg2}; border: 1px solid {border}; border-radius: 0px;
     min-height: 17px; padding: 1px 4px;

@@ -15,15 +15,15 @@ status-bar padding without changing session behavior or hiding MobaXterm tools.
 
 ## Round 14 — mRemoteNG UI and UX parity (2026-12)
 
-The default workspace follows the classic mRemoteNG desktop shown in the
-upstream `v1.78.2-dev` documentation: a four-menu strip, compact Connect row,
-left Connections tree with a resizable Config pane below it, a blank tabbed
-session canvas, and a dockable Notifications panel along the bottom. The
-classic light-gray/Windows-blue palette and dense square controls replace the
-previous dark three-column interpretation. The vertical Sessions/Tools rail,
-welcome dashboard, and modern per-tab header remain available in the Modern
-mode. The theme chooser remains a single compact row with Classic, Modern,
-and a dark mRemoteNG Compact option; older palette IDs remain readable for
+The default workspace keeps the four-menu strip and compact Quick Connect
+row, with a searchable, favorites-aware Connections tree on the left, tabbed
+sessions in the center, and a resizable Config inspector on the right. A
+bottom status bar remains visible in every theme; Notifications is a separate,
+optional dock above it. The light mRemoteNG palette and dark mRemoteNG Compact
+palette use dense square controls, while Studio Dark keeps its own colors and
+Sessions/Tools rail. Themes change palette and chrome density without moving
+core panels. The theme chooser remains a single compact row with Classic,
+Modern, and mRemoteNG Compact options; older palette IDs remain readable for
 existing settings files. KB-Remote keeps its own product identity and all
 existing SSH/RDP/local protocol controllers, saved-session editing, credential
 safety, keyboard access, and routing. Quick Connect remains automatic by default (SSH
@@ -31,12 +31,12 @@ unless an explicit RDP port is supplied), with an optional SSH/RDP selector.
 
 | Area | Change |
 |---|---|
-| **Reference layout** | Four top-level menus; classic Connect toolbar; blank central workspace; Connections/Config split at left; resizable, closable Notifications dock at bottom. |
-| **Connections and Config UX** | Classic Connections pane keeps folder navigation, keyboard/double-click open, context actions, and bottom search. Config keeps a masked password indicator and routes Connect/Edit to the existing secure session flows. |
+| **Reference layout** | Four top-level menus; compact Quick Connect toolbar; searchable/favorites-aware Connections tree at left; tabbed workspace in the center; resizable Config inspector at right; persistent status bar and optional Notifications dock below. |
+| **Connections and Config UX** | Search, tags, and the favorites-only filter (`Ctrl+Alt+F`) refine the tree together. Config keeps a masked password indicator, protocol-aware reachability check, and routes Connect/Edit to the existing secure session flows. |
 | **Protocol parity** | SSH and RDP share the tabbed workspace; SSH retains terminal, SFTP, monitor, and tunnel actions, while RDP retains its desktop behavior. Quick Connect supports Auto, SSH, and RDP without changing Auto routing. |
-| **Theme chooser** | One compact selector for Classic (light), Modern (Studio Dark), or mRemoteNG Compact (dark classic panes); legacy palette IDs still load from existing profiles. |
-| **Theme switching** | Layout and tab chrome switch live between the two classic modes and Modern. |
-| **Validation** | Added structural and routing coverage for classic panes, toolbar protocol selection, notifications, and existing session interactions. |
+| **Theme chooser** | One compact selector for Classic (light), Modern (Studio Dark), or mRemoteNG Compact (dark dense chrome); legacy palette IDs still load from existing profiles. |
+| **Theme switching** | Palette, spacing, toolbar and sidebar presentation switch live while the three-column workspace and bottom status bar remain stable. |
+| **Validation** | Added coverage for stable pane topology, resizing/state persistence, favorite filtering, background SSH/RDP reachability, toolbar protocol selection, notifications, and existing session interactions. |
 
 ## Round 11 — Studio Workbench overhaul, updated icon set & dialog modernization (2026-10)
 

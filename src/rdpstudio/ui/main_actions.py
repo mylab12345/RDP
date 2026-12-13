@@ -59,6 +59,10 @@ class MainActionsMixin:
         behind clear labels, every action has an icon and a status-bar tip,
         and nothing is more than one submenu deep.
         """
+        geometry = self.ctx.settings.geometry
+        if not isinstance(geometry, dict):
+            geometry = {}
+
         # ── File: create · import/export · exit ──
         m_file = self.menuBar().addMenu("&File")
 
@@ -121,19 +125,13 @@ class MainActionsMixin:
 
         self._act_config_panel = QAction(icon("panel"), "Connection &Config panel", self)
         self._act_config_panel.setCheckable(True)
-        self._act_config_panel.setChecked(True)
+        self._act_config_panel.setChecked(bool(geometry.get("config_panel_visible", True)))
         self._act_config_panel.setStatusTip("Show or hide the selected connection's properties")
         m_view.addAction(self._act_config_panel)
 
         self._act_notifications = QAction(icon("panel"), "&Notifications", self)
         self._act_notifications.setCheckable(True)
-        self._act_notifications.setChecked(
-            bool(
-                self.ctx.settings.geometry.get(
-                    "notifications_visible", theme.is_classic_theme(self.ctx.settings.theme)
-                )
-            )
-        )
+        self._act_notifications.setChecked(bool(geometry.get("notifications_visible", False)))
         self._act_notifications.setStatusTip("Show or hide the Notifications dock")
         m_view.addAction(self._act_notifications)
 
