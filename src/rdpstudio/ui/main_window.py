@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -46,6 +47,7 @@ from ..core.plugin import (
     SessionState,
     registry,
 )
+from ..core.session_check import SessionCheckResult, check_session_connectivity
 from . import theme
 from .command_palette import CommandPaletteDialog
 from .dashboard import DashboardMixin
@@ -82,6 +84,12 @@ class _NotificationRelay(QObject):
     notification = Signal(str, object)
 
 
+class _ConnectionCheckRelay(QObject):
+    """Deliver a background reachability result to the active window."""
+
+    completed = Signal(str, int, object)
+
+
 def get_main_window(widget=None) -> MainWindow | None:
     global _MAIN
     if _MAIN is not None:
@@ -111,14 +119,16 @@ class ConnectionConfigPanel(QWidget):
 
     connectRequested = Signal(str)
     editRequested = Signal(str)
+    checkRequested = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("configPanel")
-        self.setMinimumWidth(238)
+        self.setMinimumWidth(220)
         self.setMaximumWidth(360)
         self._classic_mode = False
         self._session_id = ""
+        self._check_supported = False
         self._fields: dict[str, QLineEdit] = {}
 
         root = QVBoxLayout(self)
@@ -138,6 +148,7 @@ class ConnectionConfigPanel(QWidget):
 
         self._title = QLabel("No connection selected")
         self._title.setObjectName("configTitle")
+        self._title.setWordWrap(True)
         self._title.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         header_layout.addWidget(self._title)
 
@@ -151,6 +162,29 @@ class ConnectionConfigPanel(QWidget):
         divider.setObjectName("configDivider")
         divider.setFrameShape(QFrame.Shape.HLine)
         root.addWidget(divider)
+
+        self._ping_row = QWidget()
+        self._ping_row.setObjectName("configReachability")
+        ping_layout = QHBoxLayout(self._ping_row)
+        ping_layout.setContentsMargins(8, 5, 6, 5)
+        ping_layout.setSpacing(6)
+        ping_label = QLabel("Status")
+        ping_label.setObjectName("configPingLabel")
+        ping_layout.addWidget(ping_label)
+        self._ping_chip = StateChip("Not checked", "fg_dim")
+        self._ping_chip.setAccessibleName("Connection reachability status")
+        self._ping_chip.setToolTip("Run a lightweight SSH or RDP protocol check; no credentials are sent.")
+        ping_layout.addWidget(self._ping_chip, 1)
+        self._ping_button = QPushButton("Check")
+        self._ping_button.setObjectName("configPingButton")
+        self._ping_button.setIcon(icon("connect"))
+        self._ping_button.setIconSize(QSize(13, 13))
+        self._ping_button.setFixedHeight(24)
+        self._ping_button.setToolTip("Run an SSH banner or RDP negotiation check; no credentials are sent.")
+        self._ping_button.setAccessibleName("Check connection reachability")
+        self._ping_button.clicked.connect(self._check_selected)
+        ping_layout.addWidget(self._ping_button)
+        root.addWidget(self._ping_row)
 
         fields_widget = QWidget()
         fields_widget.setObjectName("configForm")
@@ -265,25 +299,84 @@ class ConnectionConfigPanel(QWidget):
         for key, field in self._fields.items():
             field.setText(values.get(key, ""))
             field.setPlaceholderText("—")
+            field.setToolTip(field.text())
         self._fields["password"].setPlaceholderText(password_placeholder)
         self._fields["password"].setToolTip(password_tip)
         self._connect_button.setEnabled(session is not None)
         self._edit_button.setEnabled(session is not None)
+        protocol = (session.protocol or "ssh").lower() if session is not None else ""
+        self._check_supported = session is not None and protocol in {"ssh", "rdp"}
+        self._ping_button.setEnabled(self._check_supported)
+        self._ping_button.setText("Check")
+        self._ping_chip.set_color("fg_dim")
+        if session is None:
+            self._ping_button.setToolTip("Select a saved SSH or RDP connection to check reachability.")
+        elif protocol == "local":
+            self._ping_button.setToolTip("Local sessions do not have a remote endpoint to check.")
+        elif self._check_supported:
+            self._ping_button.setToolTip(
+                f"Probe the {protocol.upper()} endpoint; no credentials are sent."
+            )
+        else:
+            self._ping_button.setToolTip(
+                f"Reachability checks are not available for {protocol.upper()} sessions."
+            )
+
+        if session is None:
+            self._ping_chip.setText("Not checked")
+            self._ping_chip.setToolTip("Select a saved SSH or RDP connection to check reachability.")
+        elif protocol == "local":
+            self._ping_chip.setText("Local")
+            self._ping_chip.setToolTip("Local sessions do not have a remote endpoint to check.")
+        elif not self._check_supported:
+            self._ping_chip.setText("Unsupported")
+            self._ping_chip.setToolTip(f"Reachability checks are not available for {protocol.upper()} sessions.")
+        else:
+            self._ping_chip.setText("Not checked")
+            self._ping_chip.setToolTip(
+                f"Check {session.host}:{session.port or default_port_for(protocol)}; no credentials are sent."
+            )
+
+    def set_checking(self) -> None:
+        """Show an in-flight reachability check without blocking the window."""
+        self._ping_chip.set_color("info")
+        self._ping_chip.setText("Checking…")
+        self._ping_chip.setToolTip("Testing the SSH or RDP endpoint in the background.")
+        self._ping_button.setText("Checking…")
+        self._ping_button.setEnabled(False)
+
+    def set_check_result(self, result: SessionCheckResult) -> None:
+        """Present a protocol-aware latency/reachability result."""
+        self._ping_button.setText("Check")
+        self._ping_button.setEnabled(self._check_supported)
+        if result.ok:
+            latency = result.summary.rsplit("—", 1)[-1].strip() if "—" in result.summary else ""
+            self._ping_chip.set_color("good")
+            self._ping_chip.setText(f"Reachable · {latency}" if "ms" in latency else "Available")
+        else:
+            self._ping_chip.set_color("bad")
+            self._ping_chip.setText("Check failed")
+        self._ping_chip.setToolTip("\n".join(part for part in (result.summary, result.details) if part))
+
+    def _check_selected(self) -> None:
+        if self._session_id and self._check_supported and self._ping_button.isEnabled():
+            self.checkRequested.emit(self._session_id)
 
     def set_classic_mode(self, classic: bool) -> None:
-        """Use the compact mRemoteNG-style property grid when docked at left."""
+        """Use compact property-grid spacing with mRemoteNG-style chrome."""
         classic = bool(classic)
         if classic == self._classic_mode:
             return
         self._classic_mode = classic
-        self.setMinimumWidth(0 if classic else 238)
-        self.setMaximumWidth(16777215 if classic else 360)
+        self.setMinimumWidth(220)
+        self.setMaximumWidth(360)
         self._eyebrow.setText("Config" if classic else "CONNECTION CONFIG")
-        self._title.setVisible(not classic)
-        self._summary.setVisible(not classic)
+        self._title.setVisible(True)
+        self._summary.setVisible(True)
         self.setProperty("classic", classic)
         if classic:
             self._header_layout.setContentsMargins(7, 4, 7, 3)
+            self._ping_row.layout().setContentsMargins(6, 3, 6, 3)
             self._form_layout.setContentsMargins(6, 4, 6, 4)
             self._form_layout.setVerticalSpacing(2)
             self._actions_layout.setContentsMargins(6, 4, 6, 4)
@@ -292,6 +385,7 @@ class ConnectionConfigPanel(QWidget):
                 field.setMinimumHeight(19)
         else:
             self._header_layout.setContentsMargins(11, 11, 11, 9)
+            self._ping_row.layout().setContentsMargins(8, 5, 6, 5)
             self._form_layout.setContentsMargins(10, 11, 10, 8)
             self._form_layout.setVerticalSpacing(7)
             self._actions_layout.setContentsMargins(10, 8, 10, 8)
@@ -307,6 +401,8 @@ class ConnectionConfigPanel(QWidget):
         """Refresh icons after a live palette change."""
         self._connect_button.setIcon(icon("connect"))
         self._edit_button.setIcon(icon("edit"))
+        self._ping_button.setIcon(icon("connect"))
+        self._ping_chip.refresh_theme()
 
     def _connect_selected(self) -> None:
         if self._session_id:
@@ -684,6 +780,15 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         self._broadcast_input = False
         # Last "connected" info per controller, for the status-bar summary.
         self._last_connected_info: dict[int, dict] = {}
+        self._connection_check_generation = 0
+        self._connection_check_relay = _ConnectionCheckRelay(self)
+        self._connection_check_relay.completed.connect(self._on_connection_check_result)
+        geometry = ctx.settings.geometry if isinstance(ctx.settings.geometry, dict) else {}
+        try:
+            saved_config_width = int(geometry.get("config_panel_width", 280))
+        except (TypeError, ValueError):
+            saved_config_width = 280
+        self._config_panel_width = max(220, min(360, saved_config_width))
         # Open (non-modal) tool dialogs keyed by controller id — reuse instead
         # of stacking a new window on every click.
         self._tool_dialogs: dict[tuple[int, str], QWidget] = {}
@@ -888,12 +993,16 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         self.content_splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.content_splitter.setObjectName("contentSplitter")
         self.content_splitter.setHandleWidth(4)
+        self.content_splitter.setChildrenCollapsible(False)
+        self.content_splitter.setCollapsible(0, False)
+        self.content_splitter.setCollapsible(1, False)
         self.content_splitter.addWidget(tabs_wrap)
         self.config_panel = ConnectionConfigPanel()
         self.content_splitter.addWidget(self.config_panel)
         self.content_splitter.setStretchFactor(0, 1)
         self.content_splitter.setStretchFactor(1, 0)
-        self.content_splitter.setSizes([840, 280])
+        self.content_splitter.setSizes([840, self._config_panel_width])
+        self.content_splitter.splitterMoved.connect(self._on_content_splitter_moved)
         self.main_splitter.addWidget(self.content_splitter)
 
         self.main_splitter.setStretchFactor(0, 0)
@@ -928,12 +1037,15 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         self._notifications_close_btn.clicked.connect(self._close_notifications)
         self._act_notifications.toggled.connect(self._on_notifications_toggled)
         self._act_config_panel.toggled.connect(self._toggle_config_panel)
+        if not self._act_config_panel.isChecked():
+            self._toggle_config_panel(False)
 
         # Sidebar events
         self.sidebar.connectRequested.connect(self.connect_session)
         self.sidebar.selectionChanged.connect(self._connection_selected)
         self.config_panel.connectRequested.connect(self.connect_session)
         self.config_panel.editRequested.connect(self.edit_session)
+        self.config_panel.checkRequested.connect(self._start_connection_check)
         self.sidebar.editRequested.connect(self.edit_session)
         self.sidebar.duplicateRequested.connect(lambda sid: (self.ctx.store.duplicate(sid), self.sidebar.reload()))
         self.sidebar.deleteRequested.connect(self._delete_session)
@@ -976,9 +1088,9 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         )
         self._sync_sidebar_actions()
 
-        # Move the connection inspector beneath the Connections tree only in
-        # the classic theme; other themes keep the original right-side panel.
-        self._apply_classic_layout()
+        # Keep the workbench as a resizable three-column layout in every theme;
+        # themes adjust chrome density and colour, not where core controls live.
+        self._apply_workspace_layout()
 
         # Mouse-driven docking (edges + grips) and the saved tab strip edge.
         self._setup_docking()
@@ -1063,8 +1175,7 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
 
     def _on_notifications_toggled(self, visible: bool) -> None:
         self._notifications_preferred_visible = bool(visible)
-        if theme.is_classic_theme():
-            self.notifications_dock.setVisible(bool(visible))
+        self.notifications_dock.setVisible(bool(visible))
 
     def _close_notifications(self) -> None:
         self._notifications_preferred_visible = False
@@ -1072,54 +1183,43 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         self.notifications_dock.hide()
 
     def _toggle_config_panel(self, visible: bool) -> None:
-        self.config_panel.setVisible(bool(visible))
+        """Show/hide the right inspector without forgetting its last width."""
+        visible = bool(visible)
+        if not visible and not self.config_panel.isHidden():
+            self._on_content_splitter_moved(0, 1)
+        self.config_panel.setVisible(visible)
+        if visible:
+            sizes = self.content_splitter.sizes()
+            minimum = self.config_panel.minimumWidth()
+            if len(sizes) == 2 and sizes[1] < minimum:
+                panel_width = max(minimum, min(self.config_panel.maximumWidth(), self._config_panel_width))
+                self.content_splitter.setSizes(
+                    [max(320, sum(sizes) - panel_width), panel_width]
+                )
 
-    def _apply_classic_layout(self) -> None:
-        """Match mRemoteNG's Connections/Config/Notifications pane topology."""
-        classic = theme.is_classic_theme()
-        if classic:
-            if self.sidebar_splitter.indexOf(self.config_panel) < 0:
-                self.sidebar_splitter.addWidget(self.config_panel)
-                self.sidebar_splitter.setStretchFactor(0, 3)
-                self.sidebar_splitter.setStretchFactor(1, 2)
-                sizes = self.ctx.settings.geometry.get("connection_panel_sizes", [300, 230])
-                if not isinstance(sizes, list) or len(sizes) != 2:
-                    sizes = [300, 230]
-                try:
-                    sizes = [max(80, int(value)) for value in sizes]
-                except (TypeError, ValueError):
-                    sizes = [300, 230]
-                self.sidebar_splitter.setSizes(sizes)
-            self.config_panel.set_classic_mode(True)
-            self.content_splitter.setHandleWidth(0)
-            self.sidebar_dock.setProperty("classic", True)
-        else:
-            if self.content_splitter.indexOf(self.config_panel) < 0:
-                self.content_splitter.addWidget(self.config_panel)
-                self.content_splitter.setStretchFactor(0, 1)
-                self.content_splitter.setStretchFactor(1, 0)
-                self.content_splitter.setSizes([840, 280])
-            self.config_panel.set_classic_mode(False)
-            self.content_splitter.setHandleWidth(4)
-            self.sidebar_dock.setProperty("classic", False)
-        self._classic_layout = classic
+    def _apply_workspace_layout(self) -> None:
+        """Keep tree, workspace, inspector and status in a stable 3-column shell."""
+        compact = theme.is_classic_theme()
+        self.config_panel.set_classic_mode(compact)
+        self.content_splitter.setHandleWidth(4)
+        self.sidebar_dock.setProperty("classic", compact)
         self.sidebar_dock.setProperty("side", self.sidebar_side())
-        self.tabs.setProperty("classic", classic)
-        for widget in (self.sidebar_dock, self.tabs):
+        self.tabs.setProperty("classic", compact)
+        for widget in (self.sidebar_dock, self.tabs, self.config_panel):
             style = widget.style()
             style.unpolish(widget)
             style.polish(widget)
             widget.update()
-        self.monitor_bar.setVisible(not classic)
+        self.monitor_bar.setVisible(not compact)
         self.notifications_dock.setVisible(
-            classic and bool(getattr(self, "_notifications_preferred_visible", True))
+            bool(getattr(self, "_notifications_preferred_visible", False))
         )
-        self._act_notifications.setVisible(classic)
+        self._act_notifications.setVisible(True)
         self._act_config_panel.blockSignals(True)
         self._act_config_panel.setChecked(not self.config_panel.isHidden())
         self._act_config_panel.blockSignals(False)
         if hasattr(self, "status_label"):
-            self.statusBar().setVisible(not classic)
+            self.statusBar().setVisible(True)
         self._update_empty_state()
         if hasattr(self, "_toolbar"):
             self._apply_responsive_chrome(self.width() or 1380)
@@ -1148,6 +1248,13 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         self._sidebar_collapsed = w <= 0
         if w > 0:
             self._last_sidebar_width = w
+
+    def _on_content_splitter_moved(self, pos: int = 0, index: int = 1) -> None:
+        """Remember the right inspector width after a user resize."""
+        sizes = self.content_splitter.sizes() if hasattr(self, "content_splitter") else []
+        config_index = self.content_splitter.indexOf(self.config_panel) if len(sizes) > 1 else -1
+        if 0 <= config_index < len(sizes) and sizes[config_index] >= self.config_panel.minimumWidth():
+            self._config_panel_width = min(self.config_panel.maximumWidth(), sizes[config_index])
 
     def _set_sidebar_width(self, width: int) -> None:
         # Never record the width here: this runs on every tween frame, so a
@@ -1529,7 +1636,7 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
             w = self.tabs.widget(i)
             if isinstance(w, SessionTab):
                 w._refresh_theme()
-        self._apply_classic_layout()
+        self._apply_workspace_layout()
         self._update_state_chip(self.current_controller())
 
     def _bind_shortcuts(self) -> None:
@@ -1537,6 +1644,7 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         # Tabs-menu actions — duplicating them here would fire twice).
         QShortcut(QKeySequence("Ctrl+K"), self, self.open_command_palette)
         QShortcut(QKeySequence("Ctrl+Shift+K"), self, self._focus_quick_connect)
+        QShortcut(QKeySequence("Ctrl+Alt+F"), self, self.sidebar.toggle_favorites)
         # Ctrl+W and Ctrl+Shift+W are terminal editing keys (backward-word
         # delete).  They deliberately have no tab-closing binding.
 
@@ -2265,7 +2373,7 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         self.status_label = QLabel("")
         self.status_label.setObjectName("caption")
         status.addPermanentWidget(self.status_label)
-        status.setVisible(not theme.is_classic_theme())
+        status.setVisible(True)
 
     def _tab_changed(self, index: int) -> None:
         widget = self.tabs.widget(index)
@@ -2289,8 +2397,54 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         """Mirror the current Connections-tree selection in the inspector."""
         if not hasattr(self, "config_panel"):
             return
+        self._connection_check_generation += 1
         session = self.ctx.store.get(session_id) if session_id else None
         self.config_panel.set_session(session)
+
+    def _start_connection_check(self, session_id: str) -> None:
+        """Check SSH/RDP reachability in a daemon worker; the UI never blocks."""
+        session = self.ctx.store.get(session_id)
+        protocol = (session.protocol or "").lower() if session is not None else ""
+        if (
+            session is None
+            or self.config_panel._session_id != session_id
+            or protocol not in {"ssh", "rdp"}
+        ):
+            return
+        self._connection_check_generation += 1
+        generation = self._connection_check_generation
+        self.config_panel.set_checking()
+        snapshot = copy.deepcopy(session)
+        snapshot.protocol = protocol
+        relay = self._connection_check_relay
+
+        def run_check() -> None:
+            try:
+                result = check_session_connectivity(snapshot, timeout=2.5)
+            except Exception as exc:  # noqa: BLE001 — diagnostics must never crash the UI
+                log.debug("connection reachability check failed", exc_info=True)
+                result = SessionCheckResult(False, f"Reachability check failed: {exc}")
+            try:
+                relay.completed.emit(session_id, generation, result)
+            except RuntimeError:  # the window closed while the daemon probe was running
+                pass
+
+        threading.Thread(
+            target=run_check,
+            daemon=True,
+            name=f"connection-check-{protocol}-{generation}",
+        ).start()
+
+    def _on_connection_check_result(
+        self, session_id: str, generation: int, result: object
+    ) -> None:
+        if (
+            generation != self._connection_check_generation
+            or self.config_panel._session_id != session_id
+            or not isinstance(result, SessionCheckResult)
+        ):
+            return
+        self.config_panel.set_check_result(result)
 
     def _refocus_current_embedded(self) -> None:
         """Give the current tab's in-app RDP desktop keyboard focus again."""
@@ -2827,12 +2981,8 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
         self._last_connected_info.clear()
         self.controllers.clear()
         settings = self.ctx.settings
-        saved_geometry = settings.geometry if isinstance(settings.geometry, dict) else {}
-        connection_panel_sizes = (
-            self.sidebar_splitter.sizes()
-            if getattr(self, "_classic_layout", False) and len(self.sidebar_splitter.sizes()) == 2
-            else saved_geometry.get("connection_panel_sizes", [300, 230])
-        )
+        if not self.config_panel.isHidden():
+            self._on_content_splitter_moved()
         settings.geometry = {
             "size": [self.width(), self.height()],
             "pos": [self.x(), self.y()],
@@ -2840,7 +2990,8 @@ class MainWindow(DashboardMixin, MainActionsMixin, QMainWindow):
             "sidebar_collapsed": self._sidebar_collapsed,
             "sidebar_width": self._last_sidebar_width,
             "sidebar_side": self.sidebar_side(),
-            "connection_panel_sizes": connection_panel_sizes,
+            "config_panel_width": self._config_panel_width,
+            "config_panel_visible": not self.config_panel.isHidden(),
             "notifications_height": self.notifications_dock.height(),
             "notifications_visible": self._notifications_preferred_visible,
             "tabs_position": self.tabs_position(),

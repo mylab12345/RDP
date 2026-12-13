@@ -15,6 +15,7 @@ _GROUPS: list[tuple[str, list[tuple[str, str]]]] = [
             ("Command palette / switcher", "Ctrl + P  or  Ctrl + K"),
             ("Settings", "Ctrl + ,"),
             ("Toggle sidebar", "Ctrl + B"),
+            ("Toggle favorites filter", "Ctrl + Alt + F"),
             ("Quit", "Ctrl + Q"),
         ],
     ),

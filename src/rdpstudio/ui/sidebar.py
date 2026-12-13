@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QStackedWidget,
     QTabBar,
+    QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -62,6 +63,7 @@ class SessionTree(QWidget):
         self._settings = settings
         self._filter = ""
         self._tag_filter = ""
+        self._favorites_only = False
         self._classic_mode = False
         self.setObjectName("sidebar")
         # Buttons whose icons are re-tinted on a live theme switch
@@ -262,6 +264,19 @@ class SessionTree(QWidget):
         self.search.setFixedHeight(28)
         bl.addWidget(self.search, 1)
 
+        self.favorite_filter = QToolButton()
+        self.favorite_filter.setObjectName("favoriteFilter")
+        self.favorite_filter.setIcon(toolbar_icon("star"))
+        self.favorite_filter.setIconSize(QSize(15, 15))
+        self.favorite_filter.setCheckable(True)
+        self.favorite_filter.setAutoRaise(True)
+        self.favorite_filter.setFixedSize(28, 28)
+        self.favorite_filter.setAccessibleName("Show favorite connections only")
+        self.favorite_filter.setToolTip("Show favorite connections only (Ctrl+Alt+F)")
+        self.favorite_filter.setStatusTip("Filter the Sessions tree to favorites only")
+        self.favorite_filter.toggled.connect(self._on_favorites_filter)
+        bl.addWidget(self.favorite_filter, 0)
+
         # Tag/category filter — keeps large connection inventories scannable
         # without replacing the folder tree. Hidden until at least one tag
         # exists, so empty/new installs keep the compact chrome.
@@ -321,6 +336,16 @@ class SessionTree(QWidget):
         )
         self._no_match_state.setVisible(False)
         layout.addWidget(self._no_match_state, 1)
+
+        self._no_favorites_state = EmptyState(
+            icon_name="star",
+            title="No favorites yet",
+            subtitle="Pin a saved connection to keep it here. Create or import one if the tree is empty.",
+            action_text="Show all sessions",
+            action_callback=self.toggle_favorites,
+        )
+        self._no_favorites_state.setVisible(False)
+        layout.addWidget(self._no_favorites_state, 1)
 
         # Footer hint — plain caption
         self._hint = QLabel("Double-click to connect · right-click for actions")
@@ -504,10 +529,14 @@ class SessionTree(QWidget):
         sessions = self.store.sessions()
         total = len(sessions)
         self._sync_tag_filter(sessions)
+        filter_active = bool(self._filter or self._tag_filter or self._favorites_only)
 
         # Count badge — styled by the global QSS (#sideCount)
         self._count_label.setText(str(total) if total else "")
         self._count_label.setVisible(bool(total) and not self._classic_mode)
+
+        if self._favorites_only:
+            sessions = [s for s in sessions if s.favorite]
 
         if self._tag_filter:
             sessions = [s for s in sessions if self._tag_filter in set(s.tags)]
@@ -525,7 +554,7 @@ class SessionTree(QWidget):
         groups: dict[str, list[Session]] = {}
         for s in sessions:
             groups.setdefault(s.group or "", []).append(s)
-        if not self._filter:
+        if not filter_active:
             # Show empty folders too: a freshly created folder owns no
             # sessions yet, but it was saved and must be visible (and
             # renamable/deletable) in the tree. While searching, empty
@@ -535,7 +564,7 @@ class SessionTree(QWidget):
 
         # Recent section — last-connected sessions, newest first. Hidden
         # while filtering (the filter already surfaces them by name).
-        if not self._filter and self._settings is not None:
+        if not filter_active and self._settings is not None:
             recents: list[Session] = []
             for sid in list(getattr(self._settings, "recent_session_ids", []) or []):
                 s = self.store.get(sid)
@@ -569,7 +598,7 @@ class SessionTree(QWidget):
             self.tree.addTopLevelItem(folder)
             folder.setExpanded(True)
 
-        if self._filter:
+        if filter_active:
             self.tree.expandAll()
 
         self._sync_empty_states()
@@ -580,19 +609,25 @@ class SessionTree(QWidget):
             self.selectionChanged.emit("")
 
     def _sync_empty_states(self) -> None:
-        """Show the right empty state (or the tree) for the current data."""
+        """Show the right empty state (or the tree) for the current filters."""
         visible_items = self.tree.topLevelItemCount()
         has_data = bool(self.store.sessions() or self.store.groups())
-        if self._filter:
+        filter_active = bool(self._filter or self._tag_filter or self._favorites_only)
+        favorites_only = self._favorites_only and not self._filter and not self._tag_filter
+
+        if filter_active:
             show_no_match = visible_items == 0
+            show_no_favorites = show_no_match and favorites_only
             self.tree.setVisible(not show_no_match)
             self._empty_state.setVisible(False)
-            self._no_match_state.setVisible(show_no_match)
+            self._no_match_state.setVisible(show_no_match and not show_no_favorites)
+            self._no_favorites_state.setVisible(show_no_favorites)
         else:
             show_empty = not has_data
             self.tree.setVisible(not show_empty)
             self._empty_state.setVisible(show_empty)
             self._no_match_state.setVisible(False)
+            self._no_favorites_state.setVisible(False)
 
     def _sync_tag_filter(self, sessions: list[Session]) -> None:
         """Refresh the tag/category dropdown while preserving the selection."""
@@ -639,6 +674,23 @@ class SessionTree(QWidget):
         self._tag_filter = self.tag_filter.currentData() or ""
         self.reload()
 
+    def _on_favorites_filter(self, enabled: bool) -> None:
+        self._favorites_only = bool(enabled)
+        if self._favorites_only:
+            self.favorite_filter.setAccessibleName("Show all saved connections")
+            self.favorite_filter.setToolTip("Show all saved connections (Ctrl+Alt+F)")
+            self.favorite_filter.setStatusTip("Clear the favorites-only filter")
+        else:
+            self.favorite_filter.setAccessibleName("Show favorite connections only")
+            self.favorite_filter.setToolTip("Show favorite connections only (Ctrl+Alt+F)")
+            self.favorite_filter.setStatusTip("Filter the Sessions tree to favorites only")
+        self.reload()
+
+    def toggle_favorites(self) -> None:
+        """Toggle the favorites-only filter and keep keyboard navigation nearby."""
+        self.favorite_filter.setChecked(not self.favorite_filter.isChecked())
+        self.search.setFocus()
+
     def _on_search(self, text: str) -> None:
         self._filter = text.strip()
         self._search_timer.start()
@@ -650,6 +702,7 @@ class SessionTree(QWidget):
         # the new palette's colours.
         self.reload()
         self._search_action.setIcon(icon("search"))
+        self.favorite_filter.setIcon(toolbar_icon("star"))
         self._side_quick_action.setIcon(icon("connect"))
         self.dock_grip.setIcon(icon("grip"))
         self.rail.setTabIcon(0, toolbar_icon("server"))

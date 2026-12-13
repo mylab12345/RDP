@@ -1,13 +1,14 @@
 """Look & feel: a light mRemoteNG-style default and alternate themes.
 
-The default chrome is a compact, light connection manager with a left
-Connections tree, a Config inspector below it, a blank tabbed workspace, and a
-bottom Notifications dock. mRemoteNG Compact keeps that pane layout in a dark
-charcoal/blue palette; Studio Dark and legacy palettes remain available too.
-Every palette shares the same protocol-aware session widgets and interaction
-paths.
+Every theme keeps a consistent three-column workbench: a searchable,
+favorites-aware Connections tree at the left, a tabbed workspace in the center,
+and a resizable Config inspector at the right. The optional Notifications dock
+sits above a persistent bottom status bar. Classic themes use denser square
+chrome; Studio Dark and legacy palettes retain their own color systems and
+sidebar presentation without moving core controls.
 
-No bundled fonts or extra resources — only system fonts and SVG icons.
+Every palette shares the same protocol-aware session widgets and interaction
+paths. No bundled fonts or extra resources — only system fonts and SVG icons.
 """
 from __future__ import annotations
 
