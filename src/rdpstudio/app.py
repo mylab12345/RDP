@@ -119,6 +119,12 @@ def main(argv: list[str] | None = None) -> int:
     # explicit ones MainWindow implements: the window's own close button
     # (or its Exit / tray Quit actions, which both route through it).
     app.setQuitOnLastWindowClosed(False)
+    # A quit that some teardown wedges open must never leave a windowless
+    # instance (with its tray icon) behind: force the process down if the
+    # event loop has not returned within a short grace period.
+    from PySide6.QtCore import QTimer
+
+    app.aboutToQuit.connect(lambda: QTimer.singleShot(3000, lambda: os._exit(0)))
     ctx = build_context(verbose=verbose > 0, quiet=verbose < 0)
     theme.apply_theme(
         app,
