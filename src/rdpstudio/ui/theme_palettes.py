@@ -86,6 +86,42 @@ PALETTE = {
         "overlay": "#191b1fe6",
         "card_shadow": "#00000055",
     },
+    # Modern Compact — flat graphite surfaces (no gradients/shadows in
+    # spirit) + soft blue accent; geometry comes from the classic compact
+    # QSS layers (see theme.is_classic_theme), so it stays dense like
+    # mRemoteNG Compact while reading as a contemporary dark workspace.
+    "modern_compact": {
+        "bg": "#131418",
+        "bg2": "#1b1d21",
+        "bg3": "#232529",
+        "panel": "#17181c",
+        "panel2": "#1e2024",
+        "panel3": "#2e3138",
+        "border": "#2c2f36",
+        "border_strong": "#454a55",
+        "border_subtle": "#22242a",
+        "fg": "#f1f4f8",
+        "fg_dim": "#c3cbd6",
+        "fg_muted": "#a9b2bf",
+        "accent": "#4c8dff",
+        "accent_hover": "#6aa4ff",
+        "accent_active": "#3573e6",
+        "accent_text": "#06121f",
+        "accent_subtle": "#4c8dff26",
+        "accent_gradient": "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #6aa4ff, stop:1 #3573e6)",
+        "good": "#4bd4a6",
+        "warn": "#f5bd66",
+        "bad": "#ef7076",
+        "info": "#6aa4ff",
+        "term_bg": "#101214",
+        "term_fg": "#dfe6ee",
+        "sel": "#24344d",
+        "sel_hover": "#2a2e35",
+        "shadow": "#00000088",
+        "shadow_soft": "#00000044",
+        "overlay": "#131418f0",
+        "card_shadow": "#00000055",
+    },
     # Studio Dark — a distinct, contemporary remote-workbench look: deep
     # blue-green surfaces, softened borders, and a mint accent. The palette
     # is intentionally separate from MobaXterm so both visual directions

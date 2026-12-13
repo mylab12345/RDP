@@ -159,7 +159,7 @@ def test_nature_theme_ids_roundtrip():
     from rdpstudio.core.settings import THEME_CHOICES, THEME_IDS, Settings, visible_theme_id
 
     assert [tid for tid, _ in THEME_CHOICES] == [
-        "mremoteng", "studio_dark", "mremoteng_compact"
+        "mremoteng", "studio_dark", "mremoteng_compact", "modern_compact"
     ]
     assert visible_theme_id("mobaxterm") == "studio_dark"
     assert visible_theme_id("contrast") == "studio_dark"
@@ -168,6 +168,7 @@ def test_nature_theme_ids_roundtrip():
         "mremoteng",
         "studio_dark",
         "mremoteng_compact",
+        "modern_compact",
         "mobaxterm",
         "mobaxterm_dark",
         "midnight",

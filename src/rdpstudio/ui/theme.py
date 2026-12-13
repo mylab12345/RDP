@@ -44,7 +44,7 @@ def is_dark_theme(name: str | None) -> bool:
 
 def is_classic_theme(name: str | None = None) -> bool:
     """Whether a palette uses the compact Classic pane topology."""
-    return (name or _current_theme) in {"mremoteng", "mremoteng_compact"}
+    return (name or _current_theme) in {"mremoteng", "mremoteng_compact", "modern_compact", "studio_dark"}
 
 
 _icon_cache: dict[str, QIcon] = {}
@@ -698,7 +698,7 @@ def apply_theme(
     qss = _QSS.format(**fmt)
     if _density == "compact":
         qss += _QSS_COMPACT.format(**fmt)
-    if _current_theme in {"mremoteng", "mremoteng_compact", "mobaxterm", "mobaxterm_dark"}:
+    if _current_theme in {"mremoteng", "mremoteng_compact", "modern_compact", "studio_dark", "mobaxterm", "mobaxterm_dark"}:
         # Preserve selected colours while applying dense connection-manager
         # geometry to mRemoteNG and the legacy MobaXterm themes.
         qss += _MREMOTENG_QSS.format(**fmt)

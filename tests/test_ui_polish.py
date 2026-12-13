@@ -189,8 +189,10 @@ def test_mobaxterm_palettes_use_compact_connection_manager_chrome(qtapp) -> None
         assert "QTreeView#sessionTree::item" in qss
         assert theme.palette()["accent"] in qss
 
+    # Studio Dark keeps its modern palette but uses the same compact
+    # classic geometry as the other compact themes.
     theme.apply_theme(qtapp, "studio_dark", density="comfortable", animations=False)
-    assert "mRemoteNG-inspired desktop chrome" not in qtapp.styleSheet()
+    assert "mRemoteNG-inspired desktop chrome" in qtapp.styleSheet()
 
 
 def test_custom_accent_color_overrides_theme_at_runtime(qtapp) -> None:  # noqa: ARG001
@@ -237,14 +239,14 @@ def test_mremoteng_is_default_theme() -> None:
     from rdpstudio.ui import theme
 
     assert [tid for tid, _ in THEME_CHOICES] == [
-        "mremoteng", "studio_dark", "mremoteng_compact"
+        "mremoteng", "studio_dark", "mremoteng_compact", "modern_compact"
     ]
     assert "mremoteng" in THEME_IDS and "mremoteng_compact" in THEME_IDS
     assert "studio_dark" in THEME_IDS and "mobaxterm" in THEME_IDS
     assert visible_theme_id("mobaxterm") == "studio_dark"
     assert visible_theme_id("midnight") == "studio_dark"
     assert DARK_THEMES == {
-        "studio_dark", "mremoteng_compact", "mobaxterm_dark", "midnight", "dracula", "ocean", "contrast",
+        "studio_dark", "mremoteng_compact", "modern_compact", "mobaxterm_dark", "midnight", "dracula", "ocean", "contrast",
     }
     assert Settings().theme == "mremoteng"
     assert Settings.from_dict({"theme": "bogus"}).theme == "mremoteng"
@@ -257,6 +259,13 @@ def test_mremoteng_is_default_theme() -> None:
     assert compact["bg"] == "#191b1f"
     assert theme.is_dark_theme("mremoteng_compact")
     assert theme.is_classic_theme("mremoteng_compact")
+    modern = theme.PALETTE["modern_compact"]
+    assert len(modern) == 30 and modern["bg"] == "#131418"
+    assert "modern_compact" in THEME_IDS
+    assert theme.is_dark_theme("modern_compact")
+    assert theme.is_classic_theme("modern_compact")  # dense geometry, low space
+    assert visible_theme_id("modern_compact") == "modern_compact"
+    assert theme.is_classic_theme("studio_dark")  # modern palette, compact geometry
     # Legacy palettes remain loadable for existing profiles.
     studio = theme.PALETTE["studio_dark"]
     assert studio["bg"].lower() == "#0d141b"
@@ -505,9 +514,9 @@ def test_state_chips_follow_the_selected_visual_style(qtapp) -> None:
 
     theme.apply_theme(qtapp, "studio_dark", animations=False)
     chip = StateChip("connected", "good")
-    assert "border-radius: 9px" in chip.styleSheet()
+    assert "border-radius: 2px" in chip.styleSheet()  # compact classic geometry
     pill = PillBadge("5", "accent")
-    assert "border-radius: 8px" in pill.styleSheet()
+    assert "border-radius: 2px" in pill.styleSheet()
 
     theme.apply_theme(qtapp, "mremoteng", animations=False)
     chip.refresh_theme()

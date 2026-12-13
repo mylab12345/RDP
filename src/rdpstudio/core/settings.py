@@ -29,6 +29,7 @@ THEME_CHOICES: tuple[tuple[str, str], ...] = (
     ("mremoteng", "Classic — mRemoteNG light workspace (default)"),
     ("studio_dark", "Modern — Studio Dark"),
     ("mremoteng_compact", "mRemoteNG Compact — dark classic workspace"),
+    ("modern_compact", "Modern Compact — dark graphite workspace"),
 )
 _LEGACY_THEME_IDS = {
     "mobaxterm_dark",
@@ -42,6 +43,7 @@ THEME_IDS = {tid for tid, _ in THEME_CHOICES} | _LEGACY_THEME_IDS
 DARK_THEMES = {
     "studio_dark",
     "mremoteng_compact",
+    "modern_compact",
     "mobaxterm_dark",
     "midnight",
     "dracula",

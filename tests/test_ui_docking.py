@@ -107,9 +107,9 @@ def test_mremoteng_sidebar_uses_a_classic_connections_pane(home, qtapp) -> None:
     assert sidebar._classic_collapse_btn.text() == "×"
     theme.apply_theme(qtapp, "studio_dark", animations=False)
     sidebar.refresh_theme()
-    assert not sidebar._classic_mode
-    assert not sidebar._rail_column.isHidden()
-    assert sidebar._side_title.text() == "Sessions"
+    assert sidebar._classic_mode  # Studio Dark now shares compact classic panes
+    assert sidebar._rail_column.isHidden()
+    assert sidebar._side_title.text() == "Connections"
     sidebar.close()
 
 
@@ -173,9 +173,9 @@ def test_theme_selector_is_compact_and_exposes_three_workbench_choices(qtapp) ->
     from rdpstudio.ui.settings_dialog import SettingsDialog
 
     assert [tid for tid, _ in THEME_CHOICES] == [
-        "mremoteng", "studio_dark", "mremoteng_compact"
+        "mremoteng", "studio_dark", "mremoteng_compact", "modern_compact"
     ]
-    assert len(THEME_IDS) == 9
+    assert len(THEME_IDS) == 10
     assert visible_theme_id("mobaxterm") == "studio_dark"
     assert visible_theme_id("contrast") == "studio_dark"
     assert visible_theme_id("mremoteng_compact") == "mremoteng_compact"
@@ -183,7 +183,7 @@ def test_theme_selector_is_compact_and_exposes_three_workbench_choices(qtapp) ->
     dialog = SettingsDialog(Settings.from_dict({"theme": "mobaxterm"}))
     try:
         assert dialog.theme_mode is not None
-        assert dialog.theme_mode.count() == 3
+        assert dialog.theme_mode.count() == 4
         assert dialog.theme_mode.currentData() == "studio_dark"
         assert dialog.theme_mode.minimumWidth() == dialog.theme_mode.maximumWidth() == 176
         assert dialog._selected_theme == "mobaxterm"
