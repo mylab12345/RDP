@@ -18,6 +18,7 @@ Display mode is chosen in Settings → Connection → "RDP display":
 
 from __future__ import annotations
 
+import html
 import os
 import re
 import shutil  # noqa: F401 - historical monkeypatch/introspection surface
@@ -35,7 +36,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...core.log import get_logger
+from ...core.log import get_logger, redact_secret
 from ...core.models import Session
 from ...core.plugin import (
     Capabilities,
@@ -366,7 +367,7 @@ class RdpSessionController(SessionController):
         head = QHBoxLayout()
         self._icon_label = QLabel("🖥")
         self._icon_label.setStyleSheet("font-size: 34px;")
-        title = QLabel(f"<b>{self.definition.display_name()}</b>")
+        title = QLabel(f"<b>{html.escape(self.definition.display_name())}</b>")
         self._target_label = QLabel(self.definition.target())
         self._target_label.setObjectName("muted")
         box = QVBoxLayout()
@@ -490,6 +491,9 @@ class RdpSessionController(SessionController):
     # ------------------------------------------------------------------
     def start(self) -> None:
         self._stopping = False
+        # Keep any saved plain-text password out of logs/error text.
+        if self.definition.password:
+            redact_secret(self.definition.password)
 
         # ------------------------------------------------------------------
         # Credential guard — require username AND password before launching
@@ -545,6 +549,8 @@ class RdpSessionController(SessionController):
                         )
                     return
                 self.definition.password = pw
+                if pw:
+                    redact_secret(pw)
 
         # Hand this machine its own shared folders (and bring the listener up
         # if the user asked for that) before the desktop opens.

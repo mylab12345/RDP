@@ -12,6 +12,7 @@ from typing import Any
 import paramiko
 
 from ..core import paths
+from ..core.log import redact_secret
 from ..core.models import AUTH_AGENT, AUTH_CREDENTIAL, AUTH_KEY, Session
 from ..core.plugin import SessionContext
 from ..protocols.ssh.knownhosts import KnownHostsVerifier
@@ -95,8 +96,20 @@ class ClusterRunner:
         name = session.display_name()
         host = session.host
         port = session.port or 22
-        user = session.username or "root"
         start_time = time.perf_counter()
+        user = session.username or ""
+        if not user:
+            # Never guess a login name: silently substituting "root" would
+            # run the operator's command as root on a host they configured
+            # with no user at all. Fail this host instead.
+            return ClusterHostResult(
+                session_id=session.id,
+                host=host,
+                display_name=name,
+                status="failed",
+                duration_s=time.perf_counter() - start_time,
+                error="no username configured for this session",
+            )
 
         # Resolve credentials
         password = session.password or None
@@ -115,6 +128,9 @@ class ClusterRunner:
         elif session.auth == AUTH_KEY and not key_filename:
             pass
 
+        if password:
+            redact_secret(password)
+
         client = paramiko.SSHClient()
         kh_path = Path(paths.known_hosts_file())
         verifier = KnownHostsVerifier(kh_path, policy=self.ctx.settings.host_key_policy, prompter=None)
@@ -122,7 +138,7 @@ class ClusterRunner:
         if kh_path.exists():
             try:
                 client.load_host_keys(str(kh_path))
-            except OSError:
+            except Exception:  # noqa: BLE001 — cache preload is best-effort
                 pass
 
         try:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import html
 import json
 import time
 
@@ -400,7 +401,9 @@ class ClusterDialog(QDialog):
         res: ClusterHostResult | None = item.data(Qt.ItemDataRole.UserRole) if item else None
         if not res:
             return
-        self.lbl_detail_host.setText(f"<b>Output Inspector — {res.display_name} ({res.host})</b>")
+        self.lbl_detail_host.setText(
+            f"<b>Output Inspector — {html.escape(str(res.display_name))} ({html.escape(str(res.host))})</b>"
+        )
         content = ""
         if res.stdout:
             content += f"=== STDOUT ===\n{res.stdout}\n"

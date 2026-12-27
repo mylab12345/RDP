@@ -31,6 +31,11 @@ class FakeSftp:
         mode = statmod.S_IFDIR | 0o755 if is_dir else statmod.S_IFREG | 0o644
         return SimpleNamespace(st_mode=mode, st_size=size)
 
+    def lstat(self, path: str):
+        # The engine now walks trees with lstat() so symlinks are never
+        # followed; this fake's entries are never symlinks.
+        return self.stat(path)
+
     def listdir(self, path: str):
         prefix = path.rstrip("/") + "/"
         kids = set()

@@ -405,6 +405,13 @@ class SshSessionController(SessionController):
         self._worker_call("write_input", data)
 
     def _on_osc52(self, text: str) -> None:
+        # A remote host asking to write the local clipboard (OSC-52) is a
+        # classic pastejacking vector: plant a command in the clipboard and
+        # wait for the user to paste it into a shell. Honour it only when
+        # the user explicitly opted in (Settings → Copy & Paste).
+        if not getattr(self.ctx.settings, "allow_remote_clipboard", False):
+            log.debug("ignored remote OSC-52 clipboard write (disabled in settings)")
+            return
         from PySide6.QtGui import QGuiApplication
 
         QGuiApplication.clipboard().setText(text)

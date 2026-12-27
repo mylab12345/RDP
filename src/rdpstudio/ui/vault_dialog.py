@@ -387,7 +387,12 @@ class VaultDialog(QDialog):
         )
         if not ok:
             return
-        path = str(paths.keys_dir() / name)
+        try:
+            safe_name = keys.safe_key_filename(name)
+        except Exception as exc:  # noqa: BLE001 — bad names are user input
+            QMessageBox.warning(self, "Key generation failed", str(exc))
+            return
+        path = str(paths.keys_dir() / safe_name)
         key_type = "rsa" if algo.startswith("rsa") else algo.split()[0]
         try:
             info = keys.generate(
@@ -409,6 +414,9 @@ class VaultDialog(QDialog):
         import shutil
 
         target = paths.keys_dir() / (path.split("/")[-1].split("\\")[-1])
+        if target.is_symlink():
+            # Never write through a planted symlink out of the keys dir.
+            target.unlink()
         if str(target) != path:
             shutil.copy2(path, target)
         # copy2 preserves the source permissions — a world-readable source

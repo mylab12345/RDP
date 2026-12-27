@@ -321,6 +321,52 @@ class Session:
         s.updated_at = as_float(d.get("updated_at", time.time()), time.time())
         return s
 
+    def sanitized_for_import(self) -> Session:
+        """Return a copy that is safe to store from an untrusted import file.
+
+        Merely opening an imported session must never execute code, aim the
+        user's own credentials at a foreign host, or silently widen the
+        attack surface. Neutralised here (the user can re-enter/re-enable
+        any of these deliberately in the session editor afterwards):
+
+        - plain ``password`` — real exports never contain one, so a file
+          that does is hand-crafted; the connect prompt will ask again.
+        - ``credential_id`` — would point this session at one of the
+          user's pre-existing vault entries, disclosing those credentials
+          to whatever host the file names.
+        - ``startup_command`` — auto-typed into the shell on connect.
+        - ``options["command"]`` — for local sessions this string is
+          split and executed as the shell process on open.
+        - ``jump_session_id`` — chains the connection through other saved
+          sessions the file does not own.
+        - ``forwards`` / ``rdp_shares`` — tunnels and local-folder exposure
+          that would otherwise start automatically on connect.
+        - security-sensitive toggles: agent/X11 forwarding, RDP drive and
+          printer sharing, certificate verification opt-outs, password on
+          the FreeRDP command line, and gateway redirection fields.
+        """
+        clean = copy.deepcopy(self)
+        clean.password = ""
+        clean.credential_id = ""
+        if clean.auth == AUTH_CREDENTIAL:
+            clean.auth = normalize_auth_for_protocol(clean.protocol, AUTH_PASSWORD)
+        clean.startup_command = ""
+        clean.jump_session_id = ""
+        clean.forwards = []
+        clean.rdp_shares = []
+        clean.agent_forwarding = False
+        clean.x11_forwarding = False
+        clean.rdp_drives = False
+        clean.rdp_printer = False
+        clean.rdp_cert_ignore = False
+        clean.rdp_pass_on_cmdline = False
+        clean.rdp_gateway_host = ""
+        clean.rdp_gateway_user = ""
+        clean.rdp_gateway_port = 443
+        if isinstance(clean.options, dict):
+            clean.options.pop("command", None)
+        return clean
+
 
 
 _TEMPLATE_SECURITY_FIELDS = frozenset(

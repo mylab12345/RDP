@@ -325,6 +325,12 @@ class SshWorker(QObject):
     def _connect(self, material: AuthMaterial, host: str | None = None, port: int | None = None) -> paramiko.SSHClient:
         host = host or material.host
         port = port or material.port
+        # Register secrets for log redaction up front: a saved plain
+        # password / key passphrase may otherwise surface in error text.
+        # (Answers to interactive prompts are registered where asked.)
+        for _secret in (material.password, material.key_passphrase):
+            if _secret:
+                redact_secret(_secret)
         sock = None
         if material.jump is not None:
             self.stateInfo.emit("connecting via jump host…")
@@ -339,12 +345,14 @@ class SshWorker(QObject):
         verifier = KnownHostsVerifier(self.known_hosts_path, self.host_key_policy, self.prompter)
         client.set_missing_host_key_policy(verifier)
         # Load the same cache the policy uses so a known matching key is not
-        # treated as missing (SR-09).
+        # treated as missing (SR-09). Best-effort only: paramiko's loader
+        # raises on lines it cannot parse (e.g. OpenSSH @revoked markers),
+        # which must not fail the connection — the policy verifies anyway.
         if self.known_hosts_path.exists():
             try:
                 client.load_host_keys(str(self.known_hosts_path))
-            except OSError:
-                pass
+            except Exception:  # noqa: BLE001 — cache preload is best-effort
+                log.debug("could not preload known_hosts cache", exc_info=True)
         kwargs: dict = dict(
             hostname=host,
             port=port,

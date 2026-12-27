@@ -13,6 +13,8 @@ them without requiring a vault entry or a permanent save.
 
 from __future__ import annotations
 
+import html
+
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -74,12 +76,12 @@ class CredentialDialog(QDialog):
         # ---- header --------------------------------------------------------
         host = defn.host or "(unknown host)"
         proto = defn.protocol.upper()
-        title = QLabel(f"Enter credentials for  <b>{host}</b>")
+        title = QLabel(f"Enter credentials for  <b>{html.escape(host)}</b>")
         title.setObjectName("h1")
         root.addWidget(title)
 
         subtitle = QLabel(
-            f"Protocol: <b>{proto}</b> · "
+            f"Protocol: <b>{html.escape(proto)}</b> · "
             "Username and password are required to connect."
         )
         subtitle.setObjectName("muted")

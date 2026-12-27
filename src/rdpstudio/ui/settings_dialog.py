@@ -592,6 +592,22 @@ class SettingsDialog(QDialog):
         self.confirm_paste.setChecked(settings.confirm_multiline_paste)
         self.confirm_paste.setMinimumHeight(32)
         grp2_lay.addWidget(self.confirm_paste)
+
+        self.allow_remote_clipboard = QCheckBox(
+            "Allow remote clipboard writes (OSC-52) — let servers set your clipboard"
+        )
+        self.allow_remote_clipboard.setChecked(
+            getattr(settings, "allow_remote_clipboard", False)
+        )
+        self.allow_remote_clipboard.setMinimumHeight(32)
+        grp2_lay.addWidget(self.allow_remote_clipboard)
+        grp2_lay.addWidget(
+            _make_hint(
+                "Off by default. A hostile server could otherwise plant text "
+                "(e.g. a command) in your clipboard for you to paste blindly.",
+                pal,
+            )
+        )
         lay.addWidget(grp2)
 
         # -- bell --
@@ -982,6 +998,9 @@ class SettingsDialog(QDialog):
         self.copy_on_select.setChecked(defaults.copy_on_select)
         self.middle_paste.setChecked(defaults.paste_on_middle_click)
         self.confirm_paste.setChecked(defaults.confirm_multiline_paste)
+        self.allow_remote_clipboard.setChecked(
+            getattr(defaults, "allow_remote_clipboard", False)
+        )
         self.bell_flash.setChecked(defaults.bell_flash)
         self.keepalive.setValue(defaults.default_keepalive)
         self.auto_reconnect.setChecked(defaults.default_auto_reconnect)
@@ -1015,6 +1034,7 @@ class SettingsDialog(QDialog):
         s.copy_on_select = self.copy_on_select.isChecked()
         s.paste_on_middle_click = self.middle_paste.isChecked()
         s.confirm_multiline_paste = self.confirm_paste.isChecked()
+        s.allow_remote_clipboard = self.allow_remote_clipboard.isChecked()
         s.bell_flash = self.bell_flash.isChecked()
         s.default_keepalive = self.keepalive.value()
         s.default_auto_reconnect = self.auto_reconnect.isChecked()

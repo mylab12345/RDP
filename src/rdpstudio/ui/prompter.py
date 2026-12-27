@@ -11,6 +11,7 @@ a :class:`threading.Event` until the answer arrives.
 
 from __future__ import annotations
 
+import html
 import threading
 
 from PySide6.QtCore import QObject, Signal
@@ -82,18 +83,18 @@ class GuiPromptProvider:
         if changed:
             title = "⚠ Host key has CHANGED"
             text = (
-                f"<b>WARNING: the host key for {host} has changed!</b><br>"
+                f"<b>WARNING: the host key for {html.escape(host)} has changed!</b><br>"
                 "This can indicate a man-in-the-middle attack, or that the server "
                 "was rebuilt.<br><br>"
-                f"New key ({key_type}):<br><code>{fingerprint}</code><br><br>"
+                f"New key ({html.escape(key_type)}):<br><code>{html.escape(fingerprint)}</code><br><br>"
                 "Accept the new key and update known_hosts?"
             )
             icon = QMessageBox.Icon.Warning
         else:
             title = "Unknown host key"
             text = (
-                f"The authenticity of host <b>{host}</b> can't be established.<br>"
-                f"{key_type} key fingerprint:<br><code>{fingerprint}</code><br><br>"
+                f"The authenticity of host <b>{html.escape(host)}</b> can't be established.<br>"
+                f"{html.escape(key_type)} key fingerprint:<br><code>{html.escape(fingerprint)}</code><br><br>"
                 "Trust and connect?"
             )
             icon = QMessageBox.Icon.Question

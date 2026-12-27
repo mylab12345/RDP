@@ -6,9 +6,11 @@ and can be unit-tested headlessly without Qt.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
@@ -23,6 +25,48 @@ MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
 class AIAssistantError(RuntimeError):
     """Raised when an AI assistant request cannot be completed."""
+
+
+def _is_loopback_http(endpoint: str) -> bool:
+    """True for ``http://`` URLs that stay on this machine (local models)."""
+    try:
+        parsed = urllib.parse.urlparse(endpoint)
+        host = (parsed.hostname or "").lower()
+    except ValueError:
+        return False
+    if parsed.scheme != "http" or not host:
+        return False
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _validate_endpoint(endpoint: str, api_key: str) -> None:
+    """Refuse cleartext endpoints: they would expose the API key (sent as a
+    Bearer token), the terminal context (which can contain secrets), and
+    would let a network attacker rewrite the suggested commands. The only
+    exception is a loopback ``http://`` endpoint for local model servers.
+    """
+    if not endpoint.startswith(("https://", "http://")):
+        raise AIAssistantError("AI endpoint URL must use http:// or https://.")
+    if endpoint.startswith("https://"):
+        return
+    if _is_loopback_http(endpoint):
+        return
+    if api_key.strip():
+        raise AIAssistantError(
+            "Refusing to send your API key over cleartext http://. "
+            "Use an https:// endpoint (http:// is only allowed for "
+            "loopback local models)."
+        )
+    raise AIAssistantError(
+        "Refusing cleartext http:// AI endpoint: terminal context and "
+        "command suggestions would travel unencrypted. Use https:// "
+        "(http:// is only allowed for loopback local models)."
+    )
 
 
 @dataclass
@@ -84,8 +128,7 @@ def ask_ai(
     endpoint = cfg.endpoint.strip()
     if not endpoint:
         raise AIAssistantError("AI endpoint URL is not configured.")
-    if not endpoint.startswith(("https://", "http://")):
-        raise AIAssistantError("AI endpoint URL must use http:// or https://.")
+    _validate_endpoint(endpoint, cfg.api_key)
     if not cfg.model.strip():
         raise AIAssistantError("AI model name is not configured.")
 
@@ -116,7 +159,9 @@ def ask_ai(
         with urllib.request.urlopen(req, timeout=cfg.timeout) as resp:
             raw = resp.read(MAX_RESPONSE_BYTES).decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:300]
+        # Cap the read: a hostile/buggy endpoint must not be able to stream
+        # an unbounded error body into memory (only 300 chars are shown).
+        detail = exc.read(8192).decode("utf-8", errors="replace")[:300]
         raise AIAssistantError(f"HTTP {exc.code}: {detail or exc.reason}") from exc
     except urllib.error.URLError as exc:
         raise AIAssistantError(f"Connection failed: {exc.reason}") from exc

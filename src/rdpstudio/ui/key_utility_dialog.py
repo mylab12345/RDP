@@ -183,8 +183,8 @@ class KeyUtilityDialog(QDialog):
             toast(self, "Please provide a key name", "warn")
             return
 
-        target_path = str(paths.keys_dir() / name)
         try:
+            target_path = str(paths.keys_dir() / keys.safe_key_filename(name))
             info = keys.generate(
                 target_path,
                 key_type=key_type,
