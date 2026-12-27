@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+### Security — hardening pass (2026-12-27)
+- **Session imports sanitised**: files imported via Import JSON (or
+  `~/.ssh/config`) can no longer plant a plain password, a vault
+  `credential_id`, a `startup_command`, a local-shell `command`, jump
+  chains, auto-starting forwards/shares, or weakened toggles
+  (certificate-ignore, password-on-command-line, gateway redirection,
+  agent/X11 forwarding, drive/printer sharing). Such fields are stripped
+  at import; re-enter them deliberately in the editor.
+- **OSC-52 clipboard writes are opt-in** (Settings → Copy & Paste, off by
+  default) so a hostile server cannot plant a command in the clipboard.
+- **SFTP tree walks use `lstat`**: symlinks are never followed during
+  download, upload, size totals, or recursive remove — removing a
+  symlinked directory previously deleted the *target's* contents.
+- **known_hosts robustness**: marker lines (`@revoked`,
+  `@cert-authority`) and other unparseable lines no longer break every
+  SSH connection; accepting a changed key replaces all pins for the host
+  (any key type); saving preserves unrelated lines verbatim.
+- **AI assistant**: cleartext `http://` endpoints are refused (loopback
+  local models exempt) so API keys and terminal context never travel
+  unencrypted; HTTP error bodies are read with a hard cap.
+- **Cluster runner** no longer defaults a missing username to `root`;
+  its and the SSH worker's known-hosts cache preload failures can no
+  longer fail a connection.
+- **Settings** numeric fields gained upper bounds; snippet imports are
+  size-capped like session imports; generated/imported key names cannot
+  traverse out of the keys directory and are never written through a
+  planted symlink; rich-text prompts escape host/session/file names;
+  SSH/RDP/cluster passwords are registered with the log redactor.
+  Regression suite: `tests/test_security_regressions_2026_12.py`.
+
 ### Added — mRemoteNG Compact theme (2026-12)
 - Added a dark charcoal palette with the compact mRemoteNG Connections/Config
   workspace, alongside the existing light Classic and Modern (Studio Dark)

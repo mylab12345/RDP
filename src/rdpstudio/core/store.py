@@ -450,8 +450,11 @@ class SessionStore:
                         continue
                     # The store owns imported objects.  Without this copy, a
                     # caller retaining ``source`` could silently mutate persisted
-                    # state after the import returned.
-                    session = copy.deepcopy(source)
+                    # state after the import returned.  Sanitising here (the
+                    # single import chokepoint) also strips anything that
+                    # would auto-execute or disclose credentials — see
+                    # ``Session.sanitized_for_import``.
+                    session = source.sanitized_for_import()
                     # An import must never silently replace an existing session:
                     # exports (and third-party files) carry their own ids, so a
                     # colliding id gets a fresh one instead of overwriting.

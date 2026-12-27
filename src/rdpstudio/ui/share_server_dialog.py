@@ -10,6 +10,7 @@ share.
 
 from __future__ import annotations
 
+import html
 import os
 import subprocess
 import sys
@@ -71,7 +72,7 @@ class _PasswordDialog(QDialog):
         pal = palette()
         layout = QVBoxLayout(self)
         note = QLabel(
-            f"Remote machines log in as <b>{username or 'kbshare'}</b> with this password.<br>"
+            f"Remote machines log in as <b>{html.escape(str(username or 'kbshare'))}</b> with this password.<br>"
             "It is stored as a PBKDF2-HMAC-SHA256 hash — never in clear text."
         )
         note.setWordWrap(True)
@@ -573,7 +574,7 @@ class ShareServerDialog(QDialog):
         self.connect_hint.setText(
             "Windows 10 1809+ ships <code>sftp.exe</code> (run it in PowerShell); WinSCP and "
             f"FileZilla take the sftp:// URL. First connection asks you to accept the host key "
-            f"(user <b>{snap['username']}</b>)."
+            f"(user <b>{html.escape(str(snap['username']))}</b>)."
         )
         self.pw_state.setText("set" if self.service.has_password() else "not set — required")
 

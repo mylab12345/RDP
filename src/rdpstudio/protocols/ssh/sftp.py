@@ -417,11 +417,15 @@ class SftpEngine(QObject):
         for t in targets:
             if self._cancelled(job):
                 raise RuntimeError("cancelled")
-            st = self._sftp.stat(t)
+            # lstat: symlinks are neither descended into (cycles, escaping
+            # the selected tree) nor counted — matching _download_rec.
+            st = self._sftp.lstat(t)
+            if stat.S_ISLNK(st.st_mode):
+                continue
             if stat.S_ISDIR(st.st_mode):
                 for child in self._sftp.listdir(t):
                     self._compute_totals([posixpath.join(t, child)], job)
-            else:
+            elif stat.S_ISREG(st.st_mode):
                 job.total_bytes += st.st_size
                 job.files_total += 1
 
@@ -430,11 +434,19 @@ class SftpEngine(QObject):
             if self._cancelled(job):
                 raise RuntimeError("cancelled")
             p = Path(t)
-            if p.is_dir():
+            # lstat: never follow symlinks when sizing an upload tree —
+            # a link could pull in far more than the user selected.
+            try:
+                st = p.lstat()
+            except OSError:
+                continue
+            if stat.S_ISLNK(st.st_mode):
+                continue
+            if stat.S_ISDIR(st.st_mode):
                 for child in p.iterdir():
                     self._compute_totals_local([str(child)], job)
-            else:
-                job.total_bytes += p.stat().st_size
+            elif stat.S_ISREG(st.st_mode):
+                job.total_bytes += st.st_size
                 job.files_total += 1
 
     def _with_retry(self, job: TransferJob, func, *args, **kwargs):
@@ -561,7 +573,19 @@ class SftpEngine(QObject):
         assert self._sftp is not None
         p = Path(local)
         target = posixpath.join(remote_dir, p.name)
-        if p.is_dir():
+        # Never follow symlinks on upload (same policy as the SCP sender):
+        # a link inside the selected tree must not smuggle in outside files.
+        try:
+            local_st = p.lstat()
+        except OSError:
+            log.warning("skipping missing local path %s", local)
+            return
+        if stat.S_ISLNK(local_st.st_mode) or not (
+            stat.S_ISDIR(local_st.st_mode) or stat.S_ISREG(local_st.st_mode)
+        ):
+            log.warning("skipping symlink/non-regular local path %s", local)
+            return
+        if stat.S_ISDIR(local_st.st_mode):
             try:
                 self._sftp.stat(target)
             except FileNotFoundError:

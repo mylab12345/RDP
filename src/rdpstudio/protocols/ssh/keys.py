@@ -98,6 +98,20 @@ def key_info(path: str, passphrase: str | None = None) -> KeyInfo:
     )
 
 
+def safe_key_filename(name: str) -> str:
+    """Reduce a user-typed key name to a plain filename for the keys dir.
+
+    Anything path-like (``../`` components, absolute paths, either
+    separator) is stripped to its final component, and empty/dot names
+    are rejected — a typed name must never escape the keys directory.
+    """
+    cleaned = name.replace("\\", "/").strip()
+    base = cleaned.rsplit("/", 1)[-1].strip()
+    if base in ("", ".", "..") or "\x00" in base:
+        raise KeyOperationError(f"invalid key name {name!r}")
+    return base
+
+
 def generate(
     path: str,
     key_type: str = "ed25519",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -67,7 +68,7 @@ class FileEditorDialog(QDialog):
         file_icon.setStyleSheet("font-size: 16px;")
         header.addWidget(file_icon)
 
-        path_lbl = QLabel(f"<b>{filename}</b>  <span style='color: {pal['fg_dim']}; font-size: 11px;'>({file_path})</span>")
+        path_lbl = QLabel(f"<b>{html.escape(str(filename))}</b>  <span style='color: {pal['fg_dim']}; font-size: 11px;'>({html.escape(str(file_path))})</span>")
         header.addWidget(path_lbl, 1)
 
         self.lbl_status = QLabel("")

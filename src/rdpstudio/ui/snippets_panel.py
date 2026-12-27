@@ -28,6 +28,10 @@ from ..tools.snippets import Snippet, SnippetStore
 from .theme import icon
 from .widgets import toast
 
+# Same ceiling as session imports: a snippet file is tiny JSON; anything
+# larger is malformed or hostile and must not be slurped into memory whole.
+_MAX_IMPORT_BYTES = 32 * 1024 * 1024
+
 
 class SnippetEditDialog(QDialog):
     """Create or edit a snippet."""
@@ -314,9 +318,16 @@ class SnippetsPanel(QWidget):
         if not path:
             return
         try:
+            from pathlib import Path
+
+            size = Path(path).stat().st_size
+            if size > _MAX_IMPORT_BYTES:
+                raise ValueError(
+                    f"file is too large to be a snippet export ({size // 1_048_576} MB)"
+                )
             with open(path, encoding="utf-8") as handle:
                 imported = self.store.import_dict(json.load(handle))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeDecodeError, ValueError, json.JSONDecodeError) as exc:
             toast(self, f"Import failed: {exc}", "bad")
             return
         if not imported:

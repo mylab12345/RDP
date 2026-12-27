@@ -259,6 +259,10 @@ class Settings:
     copy_on_select: bool = True
     paste_on_middle_click: bool = True
     confirm_multiline_paste: bool = True
+    # Remote hosts can ask to write the local clipboard via OSC-52. Off by
+    # default: a hostile/compromised server must not be able to plant text
+    # (e.g. a command) in the user's clipboard unconfirmed.
+    allow_remote_clipboard: bool = False
     cursor_style: str = "block"  # block | underline | bar
     cursor_blink: bool = True
     terminal_line_spacing: int = 0  # extra pixels between terminal rows
@@ -364,13 +368,15 @@ class Settings:
 
         # Coerce/repair fields that can arrive as garbage from a hand-edited
         # or half-written file — a bad value must never crash startup.
-        s.font_size = as_int(s.font_size, 10, minimum=6)
-        s.scrollback_lines = as_int(s.scrollback_lines, 5000, minimum=200)
-        s.default_keepalive = as_int(s.default_keepalive, 30, minimum=5)
-        s.reconnect_max_attempts = as_int(s.reconnect_max_attempts, 12, minimum=1)
-        s.reconnect_base_delay = as_float(s.reconnect_base_delay, 1.5, minimum=0.2)
-        s.reconnect_max_delay = as_float(s.reconnect_max_delay, 60.0, minimum=0.2)
-        s.vault_autolock_minutes = as_int(s.vault_autolock_minutes, 15, minimum=0)
+        # Upper bounds matter too: a crafted settings file must not be able
+        # to demand absurd allocations (giant fonts, million-line history).
+        s.font_size = as_int(s.font_size, 10, minimum=6, maximum=72)
+        s.scrollback_lines = as_int(s.scrollback_lines, 5000, minimum=200, maximum=250_000)
+        s.default_keepalive = as_int(s.default_keepalive, 30, minimum=5, maximum=3600)
+        s.reconnect_max_attempts = as_int(s.reconnect_max_attempts, 12, minimum=1, maximum=100)
+        s.reconnect_base_delay = as_float(s.reconnect_base_delay, 1.5, minimum=0.2, maximum=300.0)
+        s.reconnect_max_delay = as_float(s.reconnect_max_delay, 60.0, minimum=0.2, maximum=3600.0)
+        s.vault_autolock_minutes = as_int(s.vault_autolock_minutes, 15, minimum=0, maximum=10080)
         s.kdf_iterations = as_int(
             s.kdf_iterations,
             310_000,
@@ -417,6 +423,7 @@ class Settings:
             "copy_on_select": True,
             "paste_on_middle_click": True,
             "confirm_multiline_paste": True,
+            "allow_remote_clipboard": False,
             "cursor_blink": True,
             "terminal_override_remote": False,
             "bell_flash": True,
